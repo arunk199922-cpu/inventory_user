@@ -4,6 +4,7 @@ import { checkForOTAUpdate } from "../src/services/otaUpdateService";
 import { useEffect } from "react";
 
 export default function RootLayout() {
+  
   useEffect(() => {
     checkForOTAUpdate();
   }, []);
