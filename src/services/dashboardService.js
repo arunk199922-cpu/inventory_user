@@ -1,0 +1,176 @@
+
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+} from "firebase/firestore";
+
+import { db, auth } from "../../config/firebase";
+
+// ==========================================
+// GET SALES DASHBOARD DATA
+// ==========================================
+
+export const getSalesDashboardData = async () => {
+  const currentUser = auth.currentUser;
+
+  if (!currentUser) {
+    throw new Error("Please log in.");
+  }
+
+  // 1. Get employee profile
+  const userRef = doc(db, "users", currentUser.uid);
+  const userSnapshot = await getDoc(userRef);
+
+  if (!userSnapshot.exists()) {
+    throw new Error("Employee profile not found.");
+  }
+
+  const user = userSnapshot.data();
+
+  if (user.role !== "user" || user.isActive === false) {
+    throw new Error("You do not have access to the sales dashboard.");
+  }
+
+  if (!user.counterId || !user.floorId) {
+    throw new Error("Your floor and counter are not assigned.");
+  }
+
+  // 2. Get assigned counter inventory
+  const inventoryRef = collection(db, "inventory");
+
+  const inventoryQuery = query(
+    inventoryRef,
+    where("locationType", "==", "counter"),
+    where("counterId", "==", user.counterId)
+  );
+
+  const inventorySnapshot = await getDocs(inventoryQuery);
+
+  const inventory = inventorySnapshot.docs.map((item) => ({
+    id: item.id,
+    ...item.data(),
+  }));
+
+  // 3. Get employee's orders
+  const ordersRef = collection(db, "orderRequests");
+
+  const ordersQuery = query(
+    ordersRef,
+    where("requestedBy", "==", currentUser.uid)
+  );
+
+  const ordersSnapshot = await getDocs(ordersQuery);
+
+  const orders = ordersSnapshot.docs.map((item) => ({
+    id: item.id,
+    ...item.data(),
+  }));
+
+  // Latest orders first
+  orders.sort((a, b) => {
+    const dateA = a.createdAt?.toMillis?.() || 0;
+    const dateB = b.createdAt?.toMillis?.() || 0;
+
+    return dateB - dateA;
+  });
+
+  // 4. Calculate stock summary
+  const totalProducts = inventory.length;
+
+  const totalAvailableQuantity = inventory.reduce(
+    (sum, item) =>
+      sum + Number(item.availableQuantity || 0),
+    0
+  );
+
+  const lowStockProducts = inventory.filter((item) => {
+    const available = Number(item.availableQuantity || 0);
+    const limit = Number(item.lowStockLimit || 0);
+
+    return available <= limit;
+  });
+
+  // 5. Pending requests
+  const pendingStatuses = [
+    "pending",
+    "underReview",
+    "approved",
+    "partiallyApproved",
+  ];
+
+  const pendingOrders = orders.filter((order) =>
+    pendingStatuses.includes(order.status)
+  );
+
+  // 6. Stock awaiting receipt
+  const receiptStatuses = [
+    "dispatched",
+    "partiallyDispatched",
+    "partiallyReceived",
+  ];
+
+  const awaitingReceiptOrders = orders.filter((order) => {
+    if (!receiptStatuses.includes(order.status)) {
+      return false;
+    }
+
+    return (order.items || []).some((item) => {
+      const dispatched = Number(item.dispatchedQuantity || 0);
+      const received = Number(item.receivedQuantity || 0);
+
+      return dispatched > received;
+    });
+  });
+
+  const totalAwaitingReceipt = awaitingReceiptOrders.reduce(
+    (sum, order) =>
+      sum +
+      (order.items || []).reduce(
+        (itemSum, item) =>
+          itemSum +
+          Math.max(
+            0,
+            Number(item.dispatchedQuantity || 0) -
+              Number(item.receivedQuantity || 0)
+          ),
+        0
+      ),
+    0
+  );
+
+  return {
+    user: {
+      uid: currentUser.uid,
+      name: user.name || "Employee",
+      email: user.email || currentUser.email || "",
+      floorName: user.floorName || "",
+      floorId: user.floorId,
+      counterName: user.counterName || "",
+      counterId: user.counterId,
+    },
+
+    inventory,
+
+    summary: {
+      totalProducts,
+      totalAvailableQuantity,
+      lowStockCount: lowStockProducts.length,
+      pendingOrdersCount: pendingOrders.length,
+      awaitingReceiptCount: awaitingReceiptOrders.length,
+      totalAwaitingReceipt,
+      totalOrders: orders.length,
+    },
+
+    lowStockProducts,
+
+    pendingOrders,
+
+    awaitingReceiptOrders,
+
+    recentOrders: orders.slice(0, 5),
+  };
+};

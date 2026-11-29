@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 
 import {
@@ -97,17 +96,13 @@ const Signup = () => {
 
       // 3. Create Firestore user document
       await setDoc(doc(db, 'users', user.uid), {
-
         uid: user.uid,
         name: name.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
-
-        // Every new user is a normal user
         role: 'user',
-
+        isActive: true,
         createdAt: serverTimestamp(),
-
       });
 
       Alert.alert(
