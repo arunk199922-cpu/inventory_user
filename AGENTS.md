@@ -44,6 +44,7 @@ Docs: https://docs.expo.dev/eas/index.md
 
 For testing your APK, publish updates using:
 npx eas-cli update --channel preview --message "Testing OTA update"
+npx eas-cli update --channel preview --message "Testing OTA update" --platform android
 
 For your production app:
 npx eas-cli update --channel production --message "Production update"

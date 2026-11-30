@@ -8,10 +8,10 @@ import React, {
 
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   RefreshControl,
   SafeAreaView,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -19,23 +19,62 @@ import {
   View,
 } from "react-native";
 
-import { getMyCounterProducts } from "../services/productStockService";
+import {
+  getMyCounterProducts,
+  recordCounterSale,
+  getTodayReceivedQuantity,
+} from "../services/productStockService";
+
 import Header from "../header/header";
 
 // ==========================================
 // PRODUCT CARD
 // ==========================================
 
-const ProductCard = ({ product }) => {
+const ProductCard = ({ product, onRecordSale }) => {
   const [expanded, setExpanded] = useState(false);
+  const [soldQuantity, setSoldQuantity] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   const available = Number(product.availableQuantity || 0);
-  const lowStockLimit = Number(product.lowStockLimit || 0);
+  const totalSales = Number(product.totalSalesQuantity || 0);
 
-  const isLowStock = available <= lowStockLimit;
+  const handleSubmit = async () => {
+    const quantity = Number(soldQuantity);
+
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      Alert.alert(
+        "Invalid Quantity",
+        "Please enter a valid sales quantity."
+      );
+      return;
+    }
+
+    if (quantity > available) {
+      Alert.alert(
+        "Insufficient Stock",
+        `Only ${available} units are available.`
+      );
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+
+      const success = await onRecordSale(product.id, quantity);
+
+      if (success) {
+        setSoldQuantity("");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <View style={styles.productCard}>
+      {/* PRODUCT HEADER */}
+
       <TouchableOpacity
         activeOpacity={0.8}
         onPress={() => setExpanded(!expanded)}
@@ -51,62 +90,78 @@ const ProductCard = ({ product }) => {
             </Text>
           </View>
 
-          <View
-            style={[
-              styles.stockBadge,
-              {
-                backgroundColor: isLowStock
-                  ? "#FEE2E2"
-                  : "#DCFCE7",
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.stockBadgeText,
-                {
-                  color: isLowStock
-                    ? "#DC2626"
-                    : "#15803D",
-                },
-              ]}
-            >
-              {isLowStock ? "Low Stock" : "In Stock"}
-            </Text>
-          </View>
+          <Text style={styles.expandText}>
+            {expanded ? "Hide ▲" : "Details ▼"}
+          </Text>
         </View>
-
-        <View style={styles.stockRow}>
-          <View>
-            <Text style={styles.availableLabel}>
-              Available Quantity
-            </Text>
-
-            <Text
-              style={[
-                styles.availableQuantity,
-                isLowStock && styles.lowStockQuantity,
-              ]}
-            >
-              {available} {product.unit || "Units"}
-            </Text>
-          </View>
-
-          <View style={styles.limitContainer}>
-            <Text style={styles.limitLabel}>
-              Low Stock Limit
-            </Text>
-
-            <Text style={styles.limitValue}>
-              {lowStockLimit}
-            </Text>
-          </View>
-        </View>
-
-        <Text style={styles.expandText}>
-          {expanded ? "Hide Details ▲" : "View Details ▼"}
-        </Text>
       </TouchableOpacity>
+
+      {/* STOCK SUMMARY */}
+
+      <View style={styles.stockRow}>
+        <View style={styles.stockBox}>
+          <Text style={styles.availableLabel}>
+            Available Quantity
+          </Text>
+
+          <Text style={styles.availableQuantity}>
+            {available} {product.unit || "Units"}
+          </Text>
+        </View>
+
+        <View style={styles.stockBox}>
+          <Text style={styles.availableLabel}>
+            Total Sales Quantity
+          </Text>
+
+          <Text style={styles.salesQuantity}>
+            {totalSales} {product.unit || "Units"}
+          </Text>
+        </View>
+      </View>
+
+      {/* MANUAL SALES ENTRY */}
+
+      <View style={styles.salesContainer}>
+        <Text style={styles.salesLabel}>
+          Enter Sales Quantity
+        </Text>
+
+        <View style={styles.salesInputRow}>
+          <TextInput
+            style={styles.salesInput}
+            placeholder="Enter quantity sold"
+            placeholderTextColor="#94A3B8"
+            keyboardType="number-pad"
+            value={soldQuantity}
+            onChangeText={(value) =>
+              setSoldQuantity(value.replace(/[^0-9]/g, ""))
+            }
+            editable={!submitting}
+            maxLength={8}
+          />
+
+          <TouchableOpacity
+            style={[
+              styles.submitButton,
+              (submitting || available <= 0) &&
+              styles.disabledButton,
+            ]}
+            onPress={handleSubmit}
+            disabled={submitting || available <= 0}
+          >
+            {submitting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.submitButtonText}>
+                Submit Sales
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* EXPANDED DETAILS */}
 
       {expanded && (
         <View style={styles.detailsContainer}>
@@ -167,20 +222,31 @@ export default function ProductStock() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [todayReceived, setTodayReceived] = useState(0);
+
+  // ==========================================
+  // LOAD PRODUCTS
+  // ==========================================
 
   const loadProducts = useCallback(async () => {
     try {
       setError("");
 
-      const data = await getMyCounterProducts();
+      const [productsData, receivedQuantity] = await Promise.all([
+        getMyCounterProducts(),
+        getTodayReceivedQuantity(),
+      ]);
 
-      setProducts(data);
+      setProducts(productsData);
+      setTodayReceived(receivedQuantity);
     } catch (err) {
       console.error("Product stock loading error:", err);
 
       setError(
         err.message || "Unable to load counter products."
       );
+
+      throw err;
     }
   }, []);
 
@@ -188,6 +254,8 @@ export default function ProductStock() {
     const initialize = async () => {
       try {
         await loadProducts();
+      } catch (err) {
+        console.error(err);
       } finally {
         setLoading(false);
       }
@@ -196,15 +264,54 @@ export default function ProductStock() {
     initialize();
   }, [loadProducts]);
 
+  // ==========================================
+  // REFRESH PRODUCTS
+  // ==========================================
+
   const handleRefresh = async () => {
     setRefreshing(true);
 
     try {
       await loadProducts();
+    } catch (err) {
+      Alert.alert("Error", err.message);
     } finally {
       setRefreshing(false);
     }
   };
+
+  // ==========================================
+  // RECORD SALES
+  // ==========================================
+
+  const handleRecordSale = async (productId, quantity) => {
+    try {
+      await recordCounterSale(productId, quantity);
+
+      // Reload updated inventory
+      await loadProducts();
+
+      Alert.alert(
+        "Success",
+        "Sales recorded successfully."
+      );
+
+      return true;
+    } catch (err) {
+      console.error("Sales recording error:", err);
+
+      Alert.alert(
+        "Sales Failed",
+        err.message || "Unable to record sales."
+      );
+
+      return false;
+    }
+  };
+
+  // ==========================================
+  // SEARCH PRODUCTS
+  // ==========================================
 
   const filteredProducts = useMemo(() => {
     const searchText = search.trim().toLowerCase();
@@ -214,8 +321,13 @@ export default function ProductStock() {
     }
 
     return products.filter((product) => {
-      const name = String(product.productName || "").toLowerCase();
-      const csn = String(product.csnNumber || "").toLowerCase();
+      const name = String(
+        product.productName || ""
+      ).toLowerCase();
+
+      const csn = String(
+        product.csnNumber || ""
+      ).toLowerCase();
 
       return (
         name.includes(searchText) ||
@@ -224,12 +336,25 @@ export default function ProductStock() {
     });
   }, [products, search]);
 
-  const lowStockCount = products.filter((product) => {
-    return (
-      Number(product.availableQuantity || 0) <=
-      Number(product.lowStockLimit || 0)
-    );
-  }).length;
+  // ==========================================
+  // SUMMARY CALCULATIONS
+  // ==========================================
+
+  const totalSalesQuantity = products.reduce(
+    (total, product) =>
+      total + Number(product.totalSalesQuantity || 0),
+    0
+  );
+
+  const totalAvailableQuantity = products.reduce(
+    (total, product) =>
+      total + Number(product.availableQuantity || 0),
+    0
+  );
+
+  // ==========================================
+  // LOADING
+  // ==========================================
 
   if (loading) {
     return (
@@ -243,24 +368,36 @@ export default function ProductStock() {
     );
   }
 
-  if (error) {
+  // ==========================================
+  // ERROR
+  // ==========================================
+
+  if (error && products.length === 0) {
     return (
       <SafeAreaView style={styles.centerContainer}>
         <Text style={styles.errorTitle}>
           Unable to Load Products
         </Text>
 
-        <Text style={styles.errorText}>{error}</Text>
+        <Text style={styles.errorText}>
+          {error}
+        </Text>
 
         <TouchableOpacity
           style={styles.retryButton}
           onPress={handleRefresh}
         >
-          <Text style={styles.retryText}>Try Again</Text>
+          <Text style={styles.retryText}>
+            Try Again
+          </Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
   }
+
+  // ==========================================
+  // MAIN UI
+  // ==========================================
 
   return (
     <SafeAreaView style={styles.container}>
@@ -272,7 +409,7 @@ export default function ProductStock() {
         </Text>
 
         <Text style={styles.headerSubtitle}>
-          Check products available at your counter
+          Manage available stock and record daily sales
         </Text>
       </View>
 
@@ -311,17 +448,32 @@ export default function ProductStock() {
         </View>
 
         <View style={styles.summaryCard}>
-          <Text
-            style={[
-              styles.summaryNumber,
-              styles.lowStockSummary,
-            ]}
-          >
-            {lowStockCount}
+          <Text style={styles.availableSummary}>
+            {totalAvailableQuantity}
           </Text>
 
           <Text style={styles.summaryLabel}>
-            Low Stock
+            Available Quantity
+          </Text>
+        </View>
+
+        <View style={styles.summaryCard}>
+          <Text style={styles.salesSummary}>
+            {totalSalesQuantity}
+          </Text>
+
+          <Text style={styles.summaryLabel}>
+            Total Sales
+          </Text>
+        </View>
+
+        <View style={styles.summaryCard}>
+          <Text style={styles.receivedSummary}>
+            {todayReceived}
+          </Text>
+
+          <Text style={styles.summaryLabel}>
+            Items Received Today
           </Text>
         </View>
       </View>
@@ -342,7 +494,10 @@ export default function ProductStock() {
         data={filteredProducts}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
-          <ProductCard product={item} />
+          <ProductCard
+            product={item}
+            onRecordSale={handleRecordSale}
+          />
         )}
         contentContainerStyle={styles.listContent}
         refreshControl={
@@ -475,7 +630,7 @@ const styles = StyleSheet.create({
   summaryCard: {
     flex: 1,
     marginHorizontal: 4,
-    padding: 15,
+    padding: 11,
     backgroundColor: "#FFFFFF",
     borderRadius: 10,
     borderWidth: 1,
@@ -483,18 +638,26 @@ const styles = StyleSheet.create({
   },
 
   summaryNumber: {
-    fontSize: 23,
+    fontSize: 21,
     fontWeight: "700",
     color: "#2563EB",
   },
 
-  lowStockSummary: {
-    color: "#DC2626",
+  availableSummary: {
+    fontSize: 21,
+    fontWeight: "700",
+    color: "#15803D",
+  },
+
+  salesSummary: {
+    fontSize: 21,
+    fontWeight: "700",
+    color: "#D97706",
   },
 
   summaryLabel: {
     color: "#64748B",
-    fontSize: 12,
+    fontSize: 10,
     marginTop: 5,
   },
 
@@ -535,7 +698,7 @@ const styles = StyleSheet.create({
 
   productHeader: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     justifyContent: "space-between",
   },
 
@@ -556,22 +719,24 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
-  stockBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-
-  stockBadgeText: {
-    fontSize: 10,
-    fontWeight: "700",
+  expandText: {
+    color: "#2563EB",
+    fontWeight: "600",
+    fontSize: 12,
   },
 
   stockRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 17,
+    marginTop: 18,
+    gap: 10,
+  },
+
+  stockBox: {
+    flex: 1,
+    padding: 10,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 8,
   },
 
   availableLabel: {
@@ -583,35 +748,62 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: "700",
     color: "#15803D",
-    marginTop: 4,
+    marginTop: 5,
   },
 
-  lowStockQuantity: {
-    color: "#DC2626",
+  salesQuantity: {
+    fontSize: 21,
+    fontWeight: "700",
+    color: "#D97706",
+    marginTop: 5,
   },
 
-  limitContainer: {
-    alignItems: "flex-end",
+  salesContainer: {
+    marginTop: 18,
   },
 
-  limitLabel: {
-    fontSize: 11,
-    color: "#64748B",
-  },
-
-  limitValue: {
-    fontSize: 15,
+  salesLabel: {
+    fontSize: 13,
     fontWeight: "600",
     color: "#334155",
-    marginTop: 4,
+    marginBottom: 8,
   },
 
-  expandText: {
-    textAlign: "center",
-    color: "#2563EB",
-    fontWeight: "600",
+  salesInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
+
+  salesInput: {
+    flex: 1,
+    height: 45,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    color: "#0F172A",
+    fontSize: 14,
+    backgroundColor: "#FFFFFF",
+  },
+
+  submitButton: {
+    height: 45,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#2563EB",
+    borderRadius: 8,
+  },
+
+  disabledButton: {
+    backgroundColor: "#94A3B8",
+  },
+
+  submitButtonText: {
+    color: "#FFFFFF",
     fontSize: 12,
-    marginTop: 15,
+    fontWeight: "700",
   },
 
   detailsContainer: {
@@ -654,5 +846,11 @@ const styles = StyleSheet.create({
     color: "#64748B",
     textAlign: "center",
     marginTop: 8,
+  },
+
+  receivedSummary: {
+    fontSize: 21,
+    fontWeight: "700",
+    color: "#7C3AED",
   },
 });
