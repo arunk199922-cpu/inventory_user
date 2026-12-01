@@ -1,0 +1,640 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // 1. AUTHENTICATION AND ROLE HELPERS
+    // ==========================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function userExists() {
+      return isAuthenticated()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        );
+    }
+
+    function userProfile() {
+      return get(
+        /databases/$(database)/documents/users/$(request.auth.uid)
+      ).data;
+    }
+
+    function isAdmin() {
+      let profile = userProfile();
+      return userExists()
+        && profile.role in ['superAdmin', 'admin']
+        && profile.isActive != false;
+    }
+
+    function isSalesUser() {
+      let profile = userProfile();
+      let counters = profile.get('assignedCounterIds', []);
+      return userExists()
+        && profile.role == 'user'
+        && profile.isActive != false
+        && counters is list
+        && counters.size() > 0;
+    }
+
+    function isAssignedCounter(counterId) {
+      let profile = userProfile();
+      let counters = profile.get('assignedCounterIds', []);
+      return userExists()
+        && profile.role == 'user'
+        && profile.isActive != false
+        && counters is list
+        && counters.size() > 0
+        && counters.hasAny([counterId]);
+    }
+
+    function isAssignedFloor(floorId) {
+      let profile = userProfile();
+      let counters = profile.get('assignedCounterIds', []);
+      let floors = profile.get('assignedFloorIds', []);
+      return userExists()
+        && profile.role == 'user'
+        && profile.isActive != false
+        && counters is list
+        && counters.size() > 0
+        && floors is list
+        && floors.hasAny([floorId]);
+    }
+
+    function counterSessionPath(counterId) {
+      return /databases/$(database)/documents/counterSessions/$(counterId);
+    }
+
+    function ownsActiveSession(counterId) {
+      let session = get(counterSessionPath(counterId)).data;
+      return isAssignedCounter(counterId)
+        && session.status == 'active'
+        && session.activeUserId == request.auth.uid;
+    }
+
+    function closesOwnSession(counterId, sessionId) {
+      let session = get(counterSessionPath(counterId)).data;
+      let sessionAfter = getAfter(counterSessionPath(counterId)).data;
+      return isAssignedCounter(counterId)
+        && session.status == 'active'
+        && session.activeUserId == request.auth.uid
+        && session.activeSessionId == sessionId
+        && sessionAfter.status == 'closed'
+        && sessionAfter.lastClosedSessionId == sessionId;
+    }
+
+    function isValidReceiptInventoryUpdate(inventoryId) {
+  let movementId = request.resource.data.lastReceiptMovementId;
+  let movementPath = /databases/$(database)/documents/stockMovements/$(movementId);
+  let movement = getAfter(movementPath).data;
+  let requestPath = /databases/$(database)/documents/orderRequests/$(movement.requestId);
+  let oldRequest = get(requestPath).data;
+  let newRequest = getAfter(requestPath).data;
+  let itemIndex = movement.itemIndex;
+  let oldItem = oldRequest.items[itemIndex];
+  let newItem = newRequest.items[itemIndex];
+  let oldReceived = oldItem.get('receivedQuantity', 0);
+
+  return isSalesUser()
+    && movementId is string
+    && !exists(movementPath)
+    && existsAfter(movementPath)
+    && movement.movementType == 'RECEIVE_IN'
+    && movement.inventoryId == inventoryId
+    && movement.requestId is string
+    && movement.itemIndex is int
+    && movement.performedBy == request.auth.uid
+    && movement.createdAt == request.time
+    && movement.quantity is int
+    && movement.quantity > 0
+    && movement.productId == resource.data.productId
+    && movement.counterId == resource.data.counterId
+    && movement.floorId == oldRequest.floorId
+    && movement.sessionId is string
+    && ownsActiveSession(movement.counterId)
+    && get(counterSessionPath(movement.counterId)).data.activeSessionId
+      == movement.sessionId
+    && resource.data.locationType == 'counter'
+    && isAssignedFloor(movement.floorId)
+    && oldRequest.requestedBy == request.auth.uid
+    && oldRequest.counterId == movement.counterId
+    && oldRequest.status in [
+      'dispatched',
+      'partiallyDispatched',
+      'partiallyReceived'
+    ]
+    && newRequest.status in ['partiallyReceived', 'received']
+    && newRequest.items.size() == oldRequest.items.size()
+    && newItem.productId == movement.productId
+    && newItem.dispatchedQuantity == oldItem.dispatchedQuantity
+    && oldReceived is int
+    && newItem.receivedQuantity is int
+    && newItem.receivedQuantity > oldReceived
+    && newItem.receivedQuantity <= oldItem.dispatchedQuantity
+    && newItem.receivedQuantity - oldReceived == movement.quantity
+    && newItem.diff(oldItem).affectedKeys().hasOnly(['receivedQuantity'])
+    && request.resource.data.diff(resource.data).affectedKeys()
+      .hasOnly([
+        'availableQuantity',
+        'lastReceiptMovementId',
+        'updatedAt'
+      ])
+    && request.resource.data.availableQuantity is int
+    && request.resource.data.availableQuantity
+      == resource.data.availableQuantity + movement.quantity
+    && request.resource.data.updatedAt == request.time;
+}
+
+    // ==========================================
+    // 2. USERS
+    // ==========================================
+
+    match /users/{userId} {
+      allow get: if isAdmin()
+        || (isAuthenticated() && request.auth.uid == userId);
+
+      allow list: if isAdmin();
+
+      allow create: if isAuthenticated()
+        && request.auth.uid == userId
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role == 'user';
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 3. FLOORS
+    // ==========================================
+
+    match /floors/{floorId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 4. COUNTERS
+    // ==========================================
+
+    match /counters/{counterId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 5. PRODUCTS
+    // ==========================================
+
+    match /products/{productId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // ==========================================
+    // 6. INVENTORY
+    // ==========================================
+
+    
+match /inventory/{inventoryId} {
+
+  allow get, list: if isAdmin()
+    || (
+      isSalesUser()
+      && resource.data.locationType == 'counter'
+      && isAssignedCounter(resource.data.counterId)
+    );
+
+  allow create: if isAdmin();
+
+  allow update: if isAdmin()
+
+    // STOCK RECEIPT - evaluate first
+    || (
+      request.resource.data.keys().hasAny(['lastReceiptMovementId'])
+      && isValidReceiptInventoryUpdate(inventoryId)
+    )
+
+    // PHYSICAL CLOSING-STOCK RECONCILIATION
+    || (
+      isSalesUser()
+      && resource.data.locationType == 'counter'
+      && isAssignedCounter(resource.data.counterId)
+      && request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['availableQuantity', 'updatedAt'])
+      && request.resource.data.availableQuantity is int
+      && request.resource.data.availableQuantity >= 0
+      && request.resource.data.updatedAt == request.time
+      && ownsActiveSession(resource.data.counterId)
+      && getAfter(counterSessionPath(resource.data.counterId)).data.status == 'closed'
+      && getAfter(counterSessionPath(resource.data.counterId)).data.lastClosedSessionId
+        == get(counterSessionPath(resource.data.counterId)).data.activeSessionId
+    )
+
+    // SALE DEDUCTION
+    || (
+      isSalesUser()
+      && ownsActiveSession(resource.data.counterId)
+      && resource.data.locationType == 'counter'
+      && isAssignedCounter(resource.data.counterId)
+      && request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly([
+          'availableQuantity',
+          'totalSalesQuantity',
+          'updatedAt',
+          'lastSaleId'
+        ])
+      && request.resource.data.availableQuantity is int
+      && request.resource.data.totalSalesQuantity is int
+      && request.resource.data.lastSaleId is string
+      && request.resource.data.availableQuantity
+        < resource.data.availableQuantity
+      && request.resource.data.totalSalesQuantity
+        > resource.data.get('totalSalesQuantity', 0)
+      && (
+        resource.data.availableQuantity
+        - request.resource.data.availableQuantity
+      ) == (
+        request.resource.data.totalSalesQuantity
+        - resource.data.get('totalSalesQuantity', 0)
+      )
+      && request.resource.data.availableQuantity >= 0
+      && request.resource.data.updatedAt == request.time
+      && existsAfter(
+        /databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)
+      )
+      && getAfter(
+        /databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)
+      ).data.productId == inventoryId
+      && getAfter(
+        /databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)
+      ).data.soldQuantity == (
+        resource.data.availableQuantity
+        - request.resource.data.availableQuantity
+      )
+      && getAfter(
+        /databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)
+      ).data.counterId == resource.data.counterId
+      && getAfter(
+        /databases/$(database)/documents/sales/$(request.resource.data.lastSaleId)
+      ).data.soldBy == request.auth.uid
+    )
+
+    ;
+
+  allow delete: if isAdmin();
+}
+
+
+    // ==========================================
+    // 7. NOTIFICATIONS
+    // ==========================================
+
+    match /notifications/{notificationId} {
+
+      allow read: if isAdmin()
+        || (
+          isSalesUser()
+          && resource.data.recipientId == request.auth.uid
+        );
+
+      allow create: if isAdmin()
+        && request.resource.data.recipientId is string
+        && request.resource.data.title is string
+        && request.resource.data.message is string
+        && request.resource.data.type is string
+        && request.resource.data.isRead == false;
+
+      allow update: if isSalesUser()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['isRead', 'readAt'])
+        && request.resource.data.isRead == true;
+
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 8. SALES
+    // ==========================================
+
+    match /sales/{saleId} {
+
+      allow get, list: if isAdmin()
+        || (
+          isSalesUser()
+          && resource.data.locationType == 'counter'
+          && isAssignedCounter(resource.data.counterId)
+        );
+
+      allow create: if isSalesUser()
+        && request.resource.data.keys().hasOnly([
+          'productId',
+          'productName',
+          'csnNumber',
+          'soldQuantity',
+          'counterId',
+          'locationType',
+          'soldBy',
+          'soldByName',
+          'createdAt'
+        ])
+        && request.resource.data.productId is string
+        && request.resource.data.productName is string
+        && request.resource.data.csnNumber is string
+        && request.resource.data.soldQuantity is int
+        && request.resource.data.soldQuantity > 0
+        && isAssignedCounter(request.resource.data.counterId)
+        && ownsActiveSession(request.resource.data.counterId)
+        && request.resource.data.locationType == 'counter'
+        && request.resource.data.soldBy == request.auth.uid
+        && request.resource.data.soldByName is string
+        && request.resource.data.createdAt == request.time
+
+        && exists(
+          /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+        )
+        && get(
+          /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+        ).data.locationType == 'counter'
+        && get(
+          /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+        ).data.counterId == request.resource.data.counterId
+
+        && existsAfter(
+          /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+        )
+        && getAfter(
+          /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+        ).data.lastSaleId == saleId
+
+        && (
+          get(
+            /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+          ).data.availableQuantity
+          -
+          getAfter(
+            /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+          ).data.availableQuantity
+        ) == request.resource.data.soldQuantity
+
+        && (
+          getAfter(
+            /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+          ).data.get('totalSalesQuantity', 0)
+          -
+          get(
+            /databases/$(database)/documents/inventory/$(request.resource.data.productId)
+          ).data.get('totalSalesQuantity', 0)
+        ) == request.resource.data.soldQuantity;
+
+      allow update, delete: if false;
+    }
+
+    // ==========================================
+    // 9. STOCK MOVEMENTS
+    // ==========================================
+
+    match /stockMovements/{movementId} {
+
+      allow read: if isAdmin()
+        || (
+          isSalesUser()
+          && resource.data.locationType == 'counter'
+          && isAssignedCounter(resource.data.counterId)
+        );
+
+      allow create: if isAdmin()
+        || (
+          // CLOSING-STOCK ADJUSTMENT
+          request.resource.data.movementType == 'CLOSING_ADJUSTMENT'
+          && isSalesUser()
+          && request.resource.data.locationType == 'counter'
+          && request.resource.data.sourceType == 'counter'
+          && request.resource.data.destinationType == 'counter'
+          && request.resource.data.performedBy == request.auth.uid
+          && isAssignedCounter(request.resource.data.counterId)
+          && isAssignedFloor(request.resource.data.floorId)
+          && request.resource.data.sessionId is string
+          && closesOwnSession(
+            request.resource.data.counterId,
+            request.resource.data.sessionId
+          )
+          && request.resource.data.quantity is number
+          && request.resource.data.difference is number
+          && request.resource.data.systemQuantity is number
+          && request.resource.data.physicalQuantity is number
+          && request.resource.data.createdAt == request.time
+        )
+        || (
+          // STOCK RECEIPT
+          request.resource.data.movementType == 'RECEIVE_IN'
+          && isSalesUser()
+          && request.resource.data.locationType == 'counter'
+          && request.resource.data.sourceType == 'warehouse'
+          && request.resource.data.destinationType == 'counter'
+          && request.resource.data.performedBy == request.auth.uid
+          && isAssignedCounter(request.resource.data.counterId)
+          && isAssignedFloor(request.resource.data.floorId)
+          && request.resource.data.quantity is number
+          && request.resource.data.quantity > 0
+          && request.resource.data.requestId is string
+          && request.resource.data.inventoryId is string
+          && request.resource.data.itemIndex is int
+          && request.resource.data.sessionId is string
+          && ownsActiveSession(request.resource.data.counterId)
+          && get(counterSessionPath(request.resource.data.counterId)).data.activeSessionId
+            == request.resource.data.sessionId
+          && existsAfter(
+            /databases/$(database)/documents/inventory/$(request.resource.data.inventoryId)
+          )
+          && getAfter(
+            /databases/$(database)/documents/inventory/$(request.resource.data.inventoryId)
+          ).data.lastReceiptMovementId == movementId
+          && request.resource.data.createdAt == request.time
+        );
+
+      allow update, delete: if false;
+    }
+
+    // ==========================================
+    // 10. ORDER REQUESTS
+    // ==========================================
+
+    match /orderRequests/{requestId} {
+
+      allow get, list: if isAdmin()
+        || (
+          isSalesUser()
+          && resource.data.requestedBy == request.auth.uid
+        );
+
+      allow create: if isSalesUser()
+        && request.resource.data.requestedBy == request.auth.uid
+        && isAssignedFloor(request.resource.data.floorId)
+        && isAssignedCounter(request.resource.data.counterId)
+        && get(
+          /databases/$(database)/documents/counters/$(request.resource.data.counterId)
+        ).data.floorId == request.resource.data.floorId
+        && request.resource.data.status == 'pending';
+
+      allow update: if isAdmin()
+        || (
+          isSalesUser()
+          && resource.data.requestedBy == request.auth.uid
+          && isAssignedFloor(resource.data.floorId)
+          && isAssignedCounter(resource.data.counterId)
+          && resource.data.status in [
+            'dispatched',
+            'partiallyDispatched',
+            'partiallyReceived'
+          ]
+          && request.resource.data.status in [
+            'partiallyReceived',
+            'received'
+          ]
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([
+              'items',
+              'status',
+              'receiptRemarks',
+              'lastReceivedAt',
+              'updatedAt'
+            ])
+          && request.resource.data.lastReceivedAt == request.time
+          && request.resource.data.updatedAt == request.time
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 11. COUNTER SESSION LOCKS
+    // ==========================================
+
+    match /counterSessions/{counterId} {
+
+      allow get: if isAdmin() || isAssignedCounter(counterId);
+
+      allow list: if isAdmin()
+        || (
+          isSalesUser()
+          && isAssignedCounter(resource.data.counterId)
+        );
+
+      // First session creation.
+      allow create: if isSalesUser()
+        && isAssignedCounter(counterId)
+        && isAssignedFloor(request.resource.data.floorId)
+        && request.resource.data.counterId == counterId
+        && request.resource.data.status == 'active'
+        && request.resource.data.activeUserId == request.auth.uid
+        && request.resource.data.activeSessionId is string
+        && request.resource.data.activeUserName is string
+        && request.resource.data.openingStock is list
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      // Reopen a previously closed counter, or close the
+      // current salesperson's active session.
+      allow update: if isAdmin()
+        || (
+          // CLOSE THE ACTIVE SESSION
+          resource.data.status == 'active'
+          && resource.data.activeUserId == request.auth.uid
+          && request.resource.data.status == 'closed'
+          && request.resource.data.lastClosedSessionId == resource.data.activeSessionId
+          && request.resource.data.lastClosedBy == request.auth.uid
+          && request.resource.data.lastClosingStock is list
+          && request.resource.data.updatedAt == request.time
+          && isSalesUser()
+          && isAssignedCounter(counterId)
+        )
+        || (
+          // START A NEW SESSION AFTER A HANDOVER
+          resource.data.status != 'active'
+          && request.resource.data.counterId == counterId
+          && request.resource.data.floorId == resource.data.floorId
+          && request.resource.data.status == 'active'
+          && request.resource.data.activeUserId == request.auth.uid
+          && request.resource.data.activeSessionId is string
+          && request.resource.data.activeUserName is string
+          && request.resource.data.openingStock is list
+          && request.resource.data.startedAt == request.time
+          && request.resource.data.updatedAt == request.time
+          && isSalesUser()
+          && isAssignedCounter(counterId)
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 12. COUNTER SESSION HISTORY
+    // ==========================================
+
+    match /counterSessionHistory/{sessionId} {
+
+      allow get, list: if isAdmin()
+        || (
+          isSalesUser()
+          && isAssignedCounter(resource.data.counterId)
+        );
+
+      // Create a history record when starting a session.
+      allow create: if isSalesUser()
+        && isAssignedCounter(request.resource.data.counterId)
+        && isAssignedFloor(request.resource.data.floorId)
+        && request.resource.data.sessionId == sessionId
+        && request.resource.data.activeUserId == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.openingStock is list
+        && request.resource.data.closingStock is list
+        && request.resource.data.startedAt == request.time;
+
+      // Only the salesperson who owns the active session
+      // can submit its closing stock.
+      allow update: if isAdmin()
+        || (
+          resource.data.activeUserId == request.auth.uid
+          && resource.data.status == 'active'
+          && resource.data.sessionId == sessionId
+          && request.resource.data.status == 'closed'
+          && request.resource.data.sessionId == sessionId
+          && request.resource.data.closingStock is list
+          && request.resource.data.closedBy == request.auth.uid
+          && request.resource.data.closedByName is string
+          && request.resource.data.closingRemarks is string
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([
+              'status',
+              'closingStock',
+              'closingRemarks',
+              'closedBy',
+              'closedByName',
+              'closedAt',
+              'updatedAt'
+            ])
+          && isSalesUser()
+          && isAssignedCounter(resource.data.counterId)
+          && request.resource.data.closedAt == request.time
+          && request.resource.data.updatedAt == request.time
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // 13. DEFAULT DENY
+    // ==========================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

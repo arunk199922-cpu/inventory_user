@@ -20,6 +20,7 @@ import {
 } from "react-native";
 
 import {
+  getSalesUserProfile,
   getMyCounterProducts,
   recordCounterSale,
   getTodayReceivedQuantity,
@@ -223,29 +224,28 @@ export default function ProductStock() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [todayReceived, setTodayReceived] = useState(0);
+  const [user, setUser] = useState(null);
+  const [selectedFloorId, setSelectedFloorId] = useState(null);
+  const [selectedCounterId, setSelectedCounterId] = useState(null);
 
   // ==========================================
   // LOAD PRODUCTS
   // ==========================================
 
-  const loadProducts = useCallback(async () => {
+  const loadProducts = useCallback(async (floorId, counterId) => {
     try {
       setError("");
 
       const [productsData, receivedQuantity] = await Promise.all([
-        getMyCounterProducts(),
-        getTodayReceivedQuantity(),
+        getMyCounterProducts(floorId, counterId),
+        getTodayReceivedQuantity(floorId, counterId),
       ]);
 
       setProducts(productsData);
       setTodayReceived(receivedQuantity);
     } catch (err) {
       console.error("Product stock loading error:", err);
-
-      setError(
-        err.message || "Unable to load counter products."
-      );
-
+      setError(err.message || "Unable to load counter products.");
       throw err;
     }
   }, []);
@@ -253,9 +253,27 @@ export default function ProductStock() {
   useEffect(() => {
     const initialize = async () => {
       try {
-        await loadProducts();
+        const profile = await getSalesUserProfile();
+
+        setUser(profile);
+
+        const firstLocation = profile.assignedLocations.find(
+          (location) => location.counters.length > 0
+        );
+
+        if (!firstLocation) {
+          throw new Error("No counters are assigned to you.");
+        }
+
+        const firstCounter = firstLocation.counters[0];
+
+        setSelectedFloorId(firstLocation.floorId);
+        setSelectedCounterId(firstCounter.id);
+
+        await loadProducts(firstLocation.floorId, firstCounter.id);
       } catch (err) {
         console.error(err);
+        setError(err.message || "Unable to load products.");
       } finally {
         setLoading(false);
       }
@@ -264,15 +282,69 @@ export default function ProductStock() {
     initialize();
   }, [loadProducts]);
 
+  const assignedLocations = user?.assignedLocations || [];
+
+  const selectedLocation = assignedLocations.find(
+    (location) => location.floorId === selectedFloorId
+  );
+
+  const availableCounters = selectedLocation?.counters || [];
+
+  const handleFloorChange = async (floorId) => {
+    const location = assignedLocations.find(
+      (item) => item.floorId === floorId
+    );
+
+    const firstCounter = location?.counters?.[0];
+
+    if (!firstCounter) {
+      Alert.alert("No Counters", "No counters are assigned to this floor.");
+      return;
+    }
+
+    setSelectedFloorId(floorId);
+    setSelectedCounterId(firstCounter.id);
+    setSearch("");
+    setProducts([]);
+    setTodayReceived(0);
+    setLoading(true);
+
+    try {
+      await loadProducts(floorId, firstCounter.id);
+    } catch (err) {
+      Alert.alert("Error", err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCounterChange = async (counterId) => {
+    setSelectedCounterId(counterId);
+    setSearch("");
+    setProducts([]);
+    setTodayReceived(0);
+    setLoading(true);
+
+    try {
+      await loadProducts(selectedFloorId, counterId);
+    } catch (err) {
+      Alert.alert("Error", err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // ==========================================
   // REFRESH PRODUCTS
   // ==========================================
 
   const handleRefresh = async () => {
+    if (!selectedFloorId || !selectedCounterId) return;
+
     setRefreshing(true);
 
     try {
-      await loadProducts();
+      await loadProducts(selectedFloorId, selectedCounterId);
     } catch (err) {
       Alert.alert("Error", err.message);
     } finally {
@@ -286,15 +358,16 @@ export default function ProductStock() {
 
   const handleRecordSale = async (productId, quantity) => {
     try {
-      await recordCounterSale(productId, quantity);
-
-      // Reload updated inventory
-      await loadProducts();
-
-      Alert.alert(
-        "Success",
-        "Sales recorded successfully."
+      await recordCounterSale(
+        productId,
+        quantity,
+        selectedFloorId,
+        selectedCounterId
       );
+
+      await loadProducts(selectedFloorId, selectedCounterId);
+
+      Alert.alert("Success", "Sales recorded successfully.");
 
       return true;
     } catch (err) {
@@ -411,6 +484,62 @@ export default function ProductStock() {
         <Text style={styles.headerSubtitle}>
           Manage available stock and record daily sales
         </Text>
+      </View>
+
+      {/* FLOOR SELECTION */}
+
+      <View style={styles.locationCard}>
+        <Text style={styles.locationTitle}>Select Floor</Text>
+
+        <View style={styles.locationOptions}>
+          {assignedLocations.map((location) => (
+            <TouchableOpacity
+              key={location.floorId}
+              style={[
+                styles.locationOption,
+                selectedFloorId === location.floorId &&
+                styles.locationOptionActive,
+              ]}
+              onPress={() => handleFloorChange(location.floorId)}
+            >
+              <Text
+                style={[
+                  styles.locationOptionText,
+                  selectedFloorId === location.floorId &&
+                  styles.locationOptionTextActive,
+                ]}
+              >
+                {location.floorName}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <Text style={styles.locationTitle}>Select Counter</Text>
+
+        <View style={styles.locationOptions}>
+          {availableCounters.map((counter) => (
+            <TouchableOpacity
+              key={counter.id}
+              style={[
+                styles.locationOption,
+                selectedCounterId === counter.id &&
+                styles.locationOptionActive,
+              ]}
+              onPress={() => handleCounterChange(counter.id)}
+            >
+              <Text
+                style={[
+                  styles.locationOptionText,
+                  selectedCounterId === counter.id &&
+                  styles.locationOptionTextActive,
+                ]}
+              >
+                {counter.name || "Counter"}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
       {/* SEARCH */}
@@ -853,4 +982,54 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#7C3AED",
   },
+
+  locationCard: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    padding: 14,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+
+  locationTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#334155",
+    marginBottom: 9,
+    marginTop: 4,
+  },
+
+  locationOptions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 8,
+  },
+
+  locationOption: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 8,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+
+  locationOptionActive: {
+    backgroundColor: "#2563EB",
+    borderColor: "#2563EB",
+  },
+
+  locationOptionText: {
+    color: "#64748B",
+    fontSize: 12,
+    fontWeight: "600",
+  },
+
+  locationOptionTextActive: {
+    color: "#FFFFFF",
+  },
+
 });

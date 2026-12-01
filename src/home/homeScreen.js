@@ -18,6 +18,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 
 import { auth, db } from '../../config/firebase';
+import LogoutButton from '../components/LogoutButton';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -103,10 +104,6 @@ export default function HomeScreen() {
     },
   ];
 
-  const handleMenu = () => {
-    console.log('Menu clicked');
-  };
-
   const handleProfile = () => {
     router.push('/profile');
   };
@@ -129,19 +126,22 @@ export default function HomeScreen() {
 
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={handleMenu}>
-          <Ionicons name="menu" size={28} color="#fff" />
-        </TouchableOpacity>
-
         <Text style={styles.headerTitle}>Sales Portal</Text>
 
-        <TouchableOpacity onPress={handleProfile}>
-          <Ionicons
-            name="person-circle-outline"
-            size={32}
-            color="#fff"
-          />
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <LogoutButton light style={styles.logoutButton} />
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Open profile"
+            onPress={handleProfile}
+          >
+            {/* <Ionicons
+              name="person-circle-outline"
+              size={32}
+              color="#fff"
+            /> */}
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -234,6 +234,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E40AF',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
   },
 
@@ -241,8 +242,15 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 20,
     fontWeight: 'bold',
-    flex: 1,
-    marginLeft: 20,
+  },
+
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  logoutButton: {
+    marginRight: 8,
   },
 
   scrollContent: {

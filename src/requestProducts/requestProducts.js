@@ -32,44 +32,39 @@ export default function RequestProducts() {
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [selectedFloorId, setSelectedFloorId] = useState("");
+    const [selectedCounterId, setSelectedCounterId] = useState("");
+    const [searchQuery, setSearchQuery] = useState("");
+
+
+
+    useEffect(() => {
+        loadData();
+    }, []);
 
     const loadData = async () => {
         try {
             setLoading(true);
             setError("");
 
-            let userData;
-            let productData;
-            let requestData;
-
-            try {
-                userData = await getSalesUserProfile();
-                console.log("USER PROFILE SUCCESS:", userData);
-            } catch (error) {
-                console.error("USER PROFILE FAILED:", error);
-                throw error;
-            }
-
-            try {
-                productData = await getSalesProducts();
-                console.log("PRODUCTS SUCCESS:", productData);
-            } catch (error) {
-                console.error("PRODUCTS FAILED:", error);
-                throw error;
-            }
-
-            try {
-                requestData = await getMyStockRequests();
-                console.log("REQUESTS SUCCESS:", requestData);
-            } catch (error) {
-                console.error("REQUESTS FAILED:", error);
-                throw error;
-            }
+            const [userData, requestData] = await Promise.all([
+                getSalesUserProfile(),
+                getMyStockRequests(),
+            ]);
 
             setUser(userData);
-            setProducts(productData);
             setRequests(requestData);
 
+            const firstLocation = userData.assignedLocations.find(
+                (location) => location.counters?.length > 0
+            );
+
+            if (!firstLocation) {
+                throw new Error("No counters are assigned to your account.");
+            }
+
+            setSelectedFloorId(firstLocation.floorId);
+            setSelectedCounterId(firstLocation.counters[0].id);
         } catch (error) {
             console.error("SALES PORTAL ERROR:", error);
             setError(error.message || "Failed to load sales portal.");
@@ -79,8 +74,86 @@ export default function RequestProducts() {
     };
 
     useEffect(() => {
-        loadData();
-    }, []);
+        let isActive = true;
+
+        const loadProducts = async () => {
+            if (!selectedFloorId || !selectedCounterId) {
+                setProducts([]);
+                return;
+            }
+
+            try {
+                setLoading(true);
+                setError("");
+
+                const productData = await getSalesProducts(
+                    selectedFloorId,
+                    selectedCounterId
+                );
+
+                if (isActive) {
+                    setProducts(productData);
+                }
+            } catch (error) {
+                console.error("Selected counter products error:", error);
+
+                if (isActive) {
+                    setError(error.message || "Failed to load counter products.");
+                    setProducts([]);
+                }
+            } finally {
+                if (isActive) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadProducts();
+
+        return () => {
+            isActive = false;
+        };
+    }, [selectedFloorId, selectedCounterId]);
+
+    const assignedLocations = user?.assignedLocations || [];
+
+    const selectedLocation = assignedLocations.find(
+        (location) => location.floorId === selectedFloorId
+    );
+
+    const availableCounters = selectedLocation?.counters || [];
+
+
+    const filteredProducts = useMemo(() => {
+        const search = searchQuery.trim().toLowerCase();
+
+        if (!search) return products;
+
+        return products.filter((product) => {
+            const productName = product.productName?.toLowerCase() || "";
+            const csnNumber = product.csnNumber?.toString().toLowerCase() || "";
+
+            return (
+                productName.includes(search) ||
+                csnNumber.includes(search)
+            );
+        });
+    }, [products, searchQuery]);
+
+    const handleFloorSelect = (floorId) => {
+        setSelectedFloorId(floorId);
+        setSelectedCounterId("");
+        setProducts([]);
+        setQuantities({});
+        setSearchQuery("");
+    };
+
+    const handleCounterSelect = (counterId) => {
+        setSelectedCounterId(counterId);
+        setProducts([]);
+        setQuantities({});
+        setSearchQuery("");
+    };
 
     const selectedItems = useMemo(() => {
         return products
@@ -108,6 +181,15 @@ export default function RequestProducts() {
     };
 
     const handleSubmit = async () => {
+
+        if (!selectedFloorId || !selectedCounterId) {
+            Alert.alert(
+                "Select Location",
+                "Please select a floor and counter before requesting stock."
+            );
+            return;
+        }
+
         if (selectedItems.length === 0) {
             Alert.alert(
                 "No products selected",
@@ -122,12 +204,15 @@ export default function RequestProducts() {
             const requestId = await createStockRequest({
                 items: selectedItems,
                 remarks,
+                floorId: selectedFloorId,
+                counterId: selectedCounterId,
             });
 
             setQuantities({});
             setRemarks("");
 
-            await loadData();
+            const updatedRequests = await getMyStockRequests();
+            setRequests(updatedRequests);
 
             Alert.alert(
                 "Request submitted",
@@ -206,6 +291,88 @@ export default function RequestProducts() {
                     </Text>
                 </View>
 
+                <View style={styles.profileCard}>
+                    <Text style={styles.profileTitle}>
+                        Select Your Working Location
+                    </Text>
+
+                    <Text style={styles.profileText}>
+                        Floor: {selectedLocation?.floorName || "Not selected"}
+                    </Text>
+
+                    <Text style={styles.profileText}>
+                        Counter:{" "}
+                        {availableCounters.find(
+                            (counter) => counter.id === selectedCounterId
+                        )?.name || "Not selected"}
+                    </Text>
+
+                    <View style={styles.locationOptions}>
+                        {assignedLocations.map((location) => (
+                            <TouchableOpacity
+                                key={location.floorId}
+                                style={[
+                                    styles.locationOption,
+                                    selectedFloorId === location.floorId &&
+                                    styles.locationOptionActive,
+                                ]}
+                                onPress={() => handleFloorSelect(location.floorId)}
+                            >
+                                <Text
+                                    style={[
+                                        styles.locationOptionText,
+                                        selectedFloorId === location.floorId &&
+                                        styles.locationOptionTextActive,
+                                    ]}
+                                >
+                                    {location.floorName}
+                                </Text>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
+
+                    {selectedFloorId ? (
+                        <>
+                            <Text style={[styles.profileText, { marginTop: 16 }]}>
+                                Select an assigned counter:
+                            </Text>
+
+                            <View style={styles.locationOptions}>
+                                {availableCounters.map((counter) => (
+                                    <TouchableOpacity
+                                        key={counter.id}
+                                        style={[
+                                            styles.locationOption,
+                                            selectedCounterId === counter.id &&
+                                            styles.locationOptionActive,
+                                        ]}
+                                        onPress={() => handleCounterSelect(counter.id)}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.locationOptionText,
+                                                selectedCounterId === counter.id &&
+                                                styles.locationOptionTextActive,
+                                            ]}
+                                        >
+                                            {counter.name}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </>
+                    ) : null}
+
+                    {selectedCounterId ? (
+                        <Text style={[styles.profileText, { marginTop: 12 }]}>
+                            Selected: {selectedLocation?.floorName} ·{" "}
+                            {availableCounters.find(
+                                (counter) => counter.id === selectedCounterId
+                            )?.name}
+                        </Text>
+                    ) : null}
+                </View>
+
                 {/* Employee Information */}
                 {user && (
                     <View style={styles.profileCard}>
@@ -218,11 +385,14 @@ export default function RequestProducts() {
                         </Text>
 
                         <Text style={styles.profileText}>
-                            Floor: {user.floorName || "-"}
+                            Floor: {selectedLocation?.floorName || "Not selected"}
                         </Text>
 
                         <Text style={styles.profileText}>
-                            Counter: {user.counterName || "-"}
+                            Counter:{" "}
+                            {availableCounters.find(
+                                (counter) => counter.id === selectedCounterId
+                            )?.name || "Not selected"}
                         </Text>
                     </View>
                 )}
@@ -230,55 +400,92 @@ export default function RequestProducts() {
                 {/* Product List */}
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>
-                        Available Products
+                        Available Products ({filteredProducts.length})
                     </Text>
 
-                    {products.length === 0 ? (
+                    {!selectedFloorId || !selectedCounterId ? (
+                        <Text style={styles.emptyText}>
+                            Please select a floor and counter to view products.
+                        </Text>
+                    ) : products.length === 0 ? (
                         <Text style={styles.emptyText}>
                             No active products available.
                         </Text>
                     ) : (
-                        products.map((product) => (
-                            <View
-                                key={product.id}
-                                style={styles.productCard}
-                            >
-                                <View style={styles.productInfo}>
-                                    <Text style={styles.productName}>
-                                        {product.productName}
-                                    </Text>
+                        <>
+                            {/* Search Bar */}
+                            <View style={styles.searchContainer}>
+                                <Text style={styles.searchIcon}>⌕</Text>
 
-                                    <Text style={styles.productMeta}>
-                                        CSN: {product.csnNumber}
-                                    </Text>
+                                <TextInput
+                                    style={styles.searchInput}
+                                    placeholder="Search product name or CSN..."
+                                    placeholderTextColor="#94a3b8"
+                                    value={searchQuery}
+                                    onChangeText={setSearchQuery}
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                />
 
-                                    <Text style={styles.productMeta}>
-                                        Price: ₹{Number(product.price || 0).toFixed(2)}
-                                    </Text>
-
-                                    <Text style={styles.stockText}>
-                                        Counter Stock: {product.counterStock}{" "}
-                                        {product.unit}
-                                    </Text>
-                                </View>
-
-                                <View style={styles.quantityContainer}>
-                                    <Text style={styles.quantityLabel}>
-                                        Request Qty
-                                    </Text>
-
-                                    <TextInput
-                                        style={styles.quantityInput}
-                                        value={quantities[product.id] || ""}
-                                        onChangeText={(value) =>
-                                            handleQuantityChange(product.id, value)
-                                        }
-                                        placeholder="0"
-                                        keyboardType="decimal-pad"
-                                    />
-                                </View>
+                                {searchQuery.length > 0 && (
+                                    <TouchableOpacity
+                                        onPress={() => setSearchQuery("")}
+                                        style={styles.clearSearchButton}
+                                    >
+                                        <Text style={styles.clearSearchText}>✕</Text>
+                                    </TouchableOpacity>
+                                )}
                             </View>
-                        ))
+
+                            {filteredProducts.length === 0 ? (
+                                <Text style={styles.emptyText}>
+                                    No products found for "{searchQuery}".
+                                </Text>
+                            ) : (
+                                filteredProducts.map((product) => (
+                                    <View
+                                        key={product.id}
+                                        style={styles.productCard}
+                                    >
+                                        <View style={styles.productInfo}>
+                                            <Text style={styles.productName}>
+                                                {product.productName}
+                                            </Text>
+
+                                            <Text style={styles.productMeta}>
+                                                CSN: {product.csnNumber}
+                                            </Text>
+
+                                            <Text style={styles.productMeta}>
+                                                Price: ₹
+                                                {Number(product.price || 0).toFixed(2)}
+                                            </Text>
+
+                                            <Text style={styles.stockText}>
+                                                Counter Stock: {product.counterStock}{" "}
+                                                {product.unit}
+                                            </Text>
+                                        </View>
+
+                                        <View style={styles.quantityContainer}>
+                                            <Text style={styles.quantityLabel}>
+                                                Request Qty
+                                            </Text>
+
+                                            <TextInput
+                                                style={styles.quantityInput}
+                                                value={quantities[product.id] || ""}
+                                                onChangeText={(value) =>
+                                                    handleQuantityChange(product.id, value)
+                                                }
+                                                placeholder="0"
+                                                keyboardType="decimal-pad"
+                                            />
+                                        </View>
+                                    </View>
+                                ))
+                            )}
+                        </>
                     )}
                 </View>
 
@@ -340,7 +547,11 @@ export default function RequestProducts() {
                         submitting && styles.disabledButton,
                     ]}
                     onPress={handleSubmit}
-                    disabled={submitting}
+                    disabled={
+                        submitting ||
+                        !selectedFloorId ||
+                        !selectedCounterId
+                    }
                 >
                     {submitting ? (
                         <ActivityIndicator color="#ffffff" />
@@ -674,5 +885,71 @@ const styles = StyleSheet.create({
         color: "#b91c1c",
         textAlign: "center",
         marginBottom: 15,
+    },
+
+    locationOptions: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 10,
+        marginTop: 10,
+    },
+
+    locationOption: {
+        paddingVertical: 10,
+        paddingHorizontal: 15,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: "#dce1e9",
+        backgroundColor: "#ffffff",
+    },
+
+    locationOptionActive: {
+        backgroundColor: "#3156d3",
+        borderColor: "#3156d3",
+    },
+
+    locationOptionText: {
+        fontSize: 13,
+        color: "#475569",
+        fontWeight: "600",
+    },
+
+    locationOptionTextActive: {
+        color: "#ffffff",
+    },
+
+    searchContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#ffffff",
+        borderWidth: 1,
+        borderColor: "#dce1e9",
+        borderRadius: 10,
+        height: 48,
+        paddingHorizontal: 12,
+        marginBottom: 15,
+    },
+
+    searchIcon: {
+        fontSize: 25,
+        color: "#64748b",
+        marginRight: 10,
+    },
+
+    searchInput: {
+        flex: 1,
+        fontSize: 14,
+        color: "#202938",
+        paddingVertical: 0,
+    },
+
+    clearSearchButton: {
+        padding: 6,
+    },
+
+    clearSearchText: {
+        fontSize: 17,
+        color: "#64748b",
+        fontWeight: "600",
     },
 });

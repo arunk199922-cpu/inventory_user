@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -12,62 +12,154 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useRouter } from "expo-router";
 
 import {
+  getSalesUserProfile,
   getMyDispatchedRequests,
   confirmStockReceipt,
 } from "../services/receiveStockService";
+import { getCounterSessionStatus } from "../services/counterSessionService";
 
 import Header from "../header/header";
 
 export default function ReceiveStock() {
+  const router = useRouter();
+  const [assignedLocations, setAssignedLocations] = useState([]);
+  const [selectedFloorId, setSelectedFloorId] = useState("");
+  const [selectedCounterId, setSelectedCounterId] = useState("");
   const [requests, setRequests] = useState([]);
+  const [sessionStatus, setSessionStatus] = useState(null);
   const [quantities, setQuantities] = useState({});
   const [remarks, setRemarks] = useState({});
 
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
 
-  const loadRequests = async () => {
+  const selectedLocation = useMemo(
+    () => assignedLocations.find((location) => location.floorId === selectedFloorId),
+    [assignedLocations, selectedFloorId]
+  );
+
+  const availableCounters = selectedLocation?.counters || [];
+
+  const loadRequests = useCallback(async (floorId, counterId) => {
+    if (!floorId || !counterId) {
+      setRequests([]);
+      setSessionStatus(null);
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
-
-      const data = await getMyDispatchedRequests();
-
+      const [data, counterSessionStatus] = await Promise.all([
+        getMyDispatchedRequests(floorId, counterId),
+        getCounterSessionStatus(floorId, counterId),
+      ]);
       setRequests(data);
+      setSessionStatus(counterSessionStatus);
 
       const initialQuantities = {};
-
       data.forEach((request) => {
         (request.items || []).forEach((item, index) => {
-          const dispatched = Number(item.dispatchedQuantity || 0);
-          const received = Number(item.receivedQuantity || 0);
-
-          initialQuantities[`${request.id}_${index}`] = String(
-            Math.max(0, dispatched - received)
-          );
+          // The employee must enter the physically counted quantity.
+          initialQuantities[`${request.id}_${index}`] = "0";
         });
       });
-
       setQuantities(initialQuantities);
     } catch (error) {
       console.error("Load dispatched requests error:", error);
+      Alert.alert("Error", error.message || "Unable to load dispatched requests.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadInitialData = useCallback(async () => {
+    try {
+      setLoading(true);
+
+      const [profile, dispatchedRequests] = await Promise.all([
+        getSalesUserProfile(),
+        getMyDispatchedRequests(),
+      ]);
+      const locations = profile.assignedLocations || [];
+
+      setAssignedLocations(locations);
+
+      if (!locations.length) {
+        setRequests([]);
+        setSelectedFloorId("");
+        setSelectedCounterId("");
+        return;
+      }
+
+      const firstRequest = dispatchedRequests[0];
+      const firstLocation =
+        locations.find(
+          (location) =>
+            location.floorId === firstRequest?.floorId &&
+            location.counters?.some(
+              (counter) => counter.id === firstRequest?.counterId
+            )
+        ) || locations[0];
+      const firstCounter =
+        firstLocation.counters?.find(
+          (counter) => counter.id === firstRequest?.counterId
+        ) || firstLocation.counters?.[0];
+
+      setSelectedFloorId(firstLocation.floorId || "");
+      setSelectedCounterId(firstCounter?.id || "");
+
+      if (firstLocation.floorId && firstCounter?.id) {
+        await loadRequests(firstLocation.floorId, firstCounter.id);
+      } else {
+        setRequests([]);
+      }
+    } catch (error) {
+      console.error("Load receive stock profile error:", error);
 
       Alert.alert(
         "Error",
-        error.message || "Unable to load dispatched requests."
+        error.message || "Unable to load your assigned locations."
       );
     } finally {
       setLoading(false);
     }
-  };
+  }, [loadRequests]);
 
   useEffect(() => {
-    loadRequests();
-  }, []);
+    const initialize = async () => {
+      await loadInitialData();
+    };
+
+    initialize();
+  }, [loadInitialData]);
+
+  const handleFloorChange = async (floorId) => {
+    const location = assignedLocations.find((item) => item.floorId === floorId);
+    const firstCounterId = location?.counters?.[0]?.id || "";
+    setSelectedFloorId(floorId);
+    setSelectedCounterId(firstCounterId);
+    setRequests([]);
+    setQuantities({});
+    if (floorId && firstCounterId) {
+      await loadRequests(floorId, firstCounterId);
+    }
+  };
+
+  const handleCounterChange = async (counterId) => {
+    setSelectedCounterId(counterId);
+    setRequests([]);
+    setQuantities({});
+    if (selectedFloorId && counterId) {
+      await loadRequests(selectedFloorId, counterId);
+    }
+  };
 
   const handleQuantityChange = (requestId, index, value) => {
-    if (value !== "" && !/^\d*\.?\d*$/.test(value)) {
+    if (value !== "" && !/^\d*$/.test(value)) {
       return;
     }
 
@@ -77,23 +169,61 @@ export default function ReceiveStock() {
     }));
   };
 
+
   const handleReceive = (request) => {
-    const receivedItems = (request.items || []).map((item, index) => ({
-      productId: item.productId,
-      receivedQuantity: Number(
-        quantities[`${request.id}_${index}`] ?? 0
-      ),
-    }));
+    if (!sessionStatus?.canReceive) {
+      Alert.alert(
+        "Counter session required",
+        "Start an active session for this counter before confirming receipt."
+      );
+      return;
+    }
 
-    const hasExceededDispatched = receivedItems.some((receivedItem, index) => {
-      const item = request.items[index];
+    // Declare receivedItems before validating it.
+    const receivedItems = (request.items || []).map(
+      (item, index) => ({
+        productId: item.productId,
+        receivedQuantity: Number(
+          quantities[`${request.id}_${index}`] ?? 0
+        ),
+      })
+    );
 
-      const dispatched = Number(item.dispatchedQuantity || 0);
-      const alreadyReceived = Number(item.receivedQuantity || 0);
-      const remaining = Math.max(0, dispatched - alreadyReceived);
+    if (
+      receivedItems.some(
+        (item) =>
+          !Number.isFinite(item.receivedQuantity) ||
+          item.receivedQuantity < 0 ||
+          !Number.isInteger(item.receivedQuantity)
+      )
+    ) {
+      Alert.alert(
+        "Invalid quantity",
+        "Please enter valid whole-number quantities."
+      );
+      return;
+    }
 
-      return receivedItem.receivedQuantity > remaining;
-    });
+    const hasExceededDispatched = receivedItems.some(
+      (receivedItem, index) => {
+        const item = request.items[index];
+
+        const dispatched = Number(
+          item.dispatchedQuantity || 0
+        );
+
+        const alreadyReceived = Number(
+          item.receivedQuantity || 0
+        );
+
+        const remaining = Math.max(
+          0,
+          dispatched - alreadyReceived
+        );
+
+        return receivedItem.receivedQuantity > remaining;
+      }
+    );
 
     if (hasExceededDispatched) {
       Alert.alert(
@@ -104,17 +234,10 @@ export default function ReceiveStock() {
     }
 
     if (
-      receivedItems.some(
-        (item) =>
-          !Number.isFinite(item.receivedQuantity) ||
-          item.receivedQuantity < 0
+      !receivedItems.some(
+        (item) => item.receivedQuantity > 0
       )
     ) {
-      Alert.alert("Invalid quantity", "Enter valid received quantities.");
-      return;
-    }
-
-    if (!receivedItems.some((item) => item.receivedQuantity > 0)) {
       Alert.alert(
         "No quantity entered",
         "Enter at least one received quantity."
@@ -152,13 +275,20 @@ export default function ReceiveStock() {
                 [request.id]: "",
               }));
 
-              await loadRequests();
+              await loadRequests(
+                selectedFloorId,
+                selectedCounterId
+              );
             } catch (error) {
-              console.error("Confirm receipt error:", error);
+              console.error(
+                "Confirm receipt error:",
+                error
+              );
 
               Alert.alert(
                 "Receipt Failed",
-                error.message || "Unable to confirm stock receipt."
+                error.message ||
+                "Unable to confirm stock receipt."
               );
             } finally {
               setProcessingId(null);
@@ -200,9 +330,82 @@ export default function ReceiveStock() {
             Confirm the products received at your assigned counter.
           </Text>
 
+          <View style={styles.locationSelectorCard}>
+            <Text style={styles.selectorLabel}>Select Floor</Text>
+            <View style={styles.optionWrap}>
+              {assignedLocations.map((location) => (
+                <TouchableOpacity
+                  key={location.floorId}
+                  style={[
+                    styles.locationOption,
+                    selectedFloorId === location.floorId && styles.selectedLocationOption,
+                  ]}
+                  onPress={() => handleFloorChange(location.floorId)}
+                >
+                  <Text style={[
+                    styles.locationOptionText,
+                    selectedFloorId === location.floorId && styles.selectedLocationOptionText,
+                  ]}>
+                    {location.floorName || "Floor"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.selectorLabel}>Select Counter</Text>
+            <View style={styles.optionWrap}>
+              {availableCounters.map((counter) => (
+                <TouchableOpacity
+                  key={counter.id}
+                  style={[
+                    styles.locationOption,
+                    selectedCounterId === counter.id && styles.selectedLocationOption,
+                  ]}
+                  onPress={() => handleCounterChange(counter.id)}
+                >
+                  <Text style={[
+                    styles.locationOptionText,
+                    selectedCounterId === counter.id && styles.selectedLocationOptionText,
+                  ]}>
+                    {counter.name || "Counter"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {!selectedCounterId && (
+              <Text style={styles.noLocationText}>No counter is assigned to this floor.</Text>
+            )}
+          </View>
+
+          {sessionStatus && !sessionStatus.canReceive && (
+            <View style={styles.sessionNotice}>
+              <Text style={styles.sessionNoticeTitle}>
+                Counter session required
+              </Text>
+              <Text style={styles.sessionNoticeText}>
+                {sessionStatus.reason === "owned_by_other"
+                  ? `This counter is currently assigned to ${sessionStatus.session?.activeUserName || "another salesperson"}.`
+                  : sessionStatus.reason === "missing_session_id"
+                    ? "The active counter session is incomplete. Refresh the session or contact your administrator."
+                    : "Dispatched requests are shown below, but you must start a session for this counter before confirming receipt. Return here and tap Refresh Requests afterward."}
+              </Text>
+              {(sessionStatus.reason === "not_started" ||
+                sessionStatus.reason === "not_active") && (
+                <TouchableOpacity
+                  style={styles.sessionButton}
+                  onPress={() => router.push("/counter-session")}
+                >
+                  <Text style={styles.sessionButtonText}>
+                    Manage Counter Session
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
           <TouchableOpacity
             style={styles.refreshButton}
-            onPress={loadRequests}
+            onPress={() => loadRequests(selectedFloorId, selectedCounterId)}
           >
             <Text style={styles.refreshText}>Refresh Requests</Text>
           </TouchableOpacity>
@@ -215,7 +418,9 @@ export default function ReceiveStock() {
             </Text>
 
             <Text style={styles.emptyText}>
-              When the admin dispatches your stock request, it will appear here.
+              {selectedCounterId
+                ? "There are no dispatched requests for this counter."
+                : "No assigned counter is available. Please contact your administrator."}
             </Text>
           </View>
         ) : (
@@ -345,10 +550,14 @@ export default function ReceiveStock() {
               <TouchableOpacity
                 style={[
                   styles.receiveButton,
-                  processingId === request.id && styles.disabledButton,
+                  (processingId !== null ||
+                    !sessionStatus?.canReceive) &&
+                    styles.disabledButton,
                 ]}
                 onPress={() => handleReceive(request)}
-                disabled={processingId === request.id}
+                disabled={
+                  processingId !== null || !sessionStatus?.canReceive
+                }
               >
                 {processingId === request.id ? (
                   <ActivityIndicator color="#ffffff" />
@@ -409,6 +618,85 @@ const styles = StyleSheet.create({
   refreshText: {
     color: "#3156d3",
     fontWeight: "600",
+  },
+  locationSelectorCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#e8ebf0",
+    padding: 14,
+    marginTop: 16,
+    marginBottom: 18,
+  },
+  selectorLabel: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#334155",
+    marginBottom: 9,
+    marginTop: 5,
+  },
+  optionWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 10,
+  },
+  locationOption: {
+    borderWidth: 1,
+    borderColor: "#cbd5e1",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    backgroundColor: "#ffffff",
+  },
+  selectedLocationOption: {
+    borderColor: "#3156d3",
+    backgroundColor: "#e0e7ff",
+  },
+  locationOptionText: {
+    color: "#475569",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  selectedLocationOptionText: {
+    color: "#3156d3",
+  },
+  noLocationText: {
+    color: "#b45309",
+    fontSize: 12,
+    marginTop: 4,
+  },
+  sessionNotice: {
+    backgroundColor: "#fff7ed",
+    borderColor: "#fed7aa",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 13,
+    marginTop: 12,
+  },
+  sessionNoticeTitle: {
+    color: "#9a3412",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  sessionNoticeText: {
+    color: "#7c2d12",
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 5,
+  },
+  sessionButton: {
+    alignSelf: "flex-start",
+    backgroundColor: "#c2410c",
+    borderRadius: 7,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  sessionButtonText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "700",
   },
   emptyCard: {
     backgroundColor: "#ffffff",

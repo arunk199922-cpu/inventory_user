@@ -15,7 +15,6 @@ import {
 
 import { useRouter } from "expo-router";
 import { getSalesDashboardData } from "../services/dashboardService";
-import { subscribeToMyNotifications } from "../services/notificationService";
 import Header from "../header/header";
 
 // ------------------------------------
@@ -190,26 +189,36 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [selectedFloorId, setSelectedFloorId] = useState(null);
+  const [selectedCounterId, setSelectedCounterId] = useState(null);
 
-  
+
   // ----------------------------------
   // LOAD DASHBOARD DATA
   // ----------------------------------
 
-  const loadDashboard = useCallback(async () => {
-    try {
-      setError("");
+  const loadDashboard = useCallback(
+    async (floorId = null, counterId = null) => {
+      try {
+        setError("");
 
-      const data = await getSalesDashboardData();
+        const data = await getSalesDashboardData(floorId, counterId);
 
-      setDashboard(data);
-    } catch (err) {
-      console.error("Dashboard loading error:", err);
+        setDashboard(data);
 
-      setError(err.message || "Unable to load dashboard.");
-    }
-  }, []);
+        // Keep the currently selected location in sync
+        setSelectedFloorId(data.user.floorId);
+        setSelectedCounterId(data.user.counterId);
+
+        return data;
+      } catch (err) {
+        console.error("Dashboard loading error:", err);
+        setError(err.message || "Unable to load dashboard.");
+        return null;
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const initialize = async () => {
@@ -231,7 +240,7 @@ export default function Dashboard() {
     setRefreshing(true);
 
     try {
-      await loadDashboard();
+      await loadDashboard(selectedFloorId, selectedCounterId);
     } finally {
       setRefreshing(false);
     }
@@ -290,6 +299,33 @@ export default function Dashboard() {
   const employeeName = user.name || "Employee";
   const initial = employeeName.charAt(0).toUpperCase();
 
+  const assignedLocations = user.assignedLocations || [];
+
+  const selectedLocation = assignedLocations.find(
+    (location) => location.floorId === selectedFloorId
+  );
+
+  const availableCounters = selectedLocation?.counters || [];
+
+  const handleFloorChange = async (floorId) => {
+    const location = assignedLocations.find(
+      (item) => item.floorId === floorId
+    );
+
+    const firstCounter = location?.counters?.[0];
+
+    if (!firstCounter) {
+      setError("No counters are assigned to this floor.");
+      return;
+    }
+
+    await loadDashboard(floorId, firstCounter.id);
+  };
+
+  const handleCounterChange = async (counterId) => {
+    await loadDashboard(selectedFloorId, counterId);
+  };
+
   // ----------------------------------
   // DASHBOARD UI
   // ----------------------------------
@@ -323,31 +359,13 @@ export default function Dashboard() {
               <Text style={styles.locationIcon}>📍</Text>
 
               <Text style={styles.locationText}>
-                {user.floorName || "Floor"} ·{" "}
-                {user.counterName || "Counter"}
+                {user.floorName || "Floor"} · {user.counterName || "Counter"}
               </Text>
             </View>
           </View>
 
 
           <View style={styles.headerActions}>
-            {/* NOTIFICATION BUTTON */}
-            {/* <TouchableOpacity
-              style={styles.notificationButton}
-              activeOpacity={0.8}
-              onPress={() => router.push("/notifications")}
-            >
-              <Text style={styles.notificationBell}>🔔</Text>
-
-              {unreadCount > 0 && (
-                <View style={styles.notificationBadge}>
-                  <Text style={styles.notificationBadgeText}>
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity> */}
-
             {/* PROFILE ICON */}
             <View style={styles.profileIcon}>
               <Text style={styles.profileInitial}>{initial}</Text>
@@ -355,6 +373,102 @@ export default function Dashboard() {
           </View>
 
         </View>
+
+        {/* FLOOR AND COUNTER SELECTION */}
+
+        <View style={styles.locationSelectionCard}>
+          <Text style={styles.locationSelectionTitle}>
+            Select Your Working Location
+          </Text>
+
+          <Text style={styles.locationSelectionLabel}>
+            Assigned Floors
+          </Text>
+
+          <View style={styles.selectionOptions}>
+            {assignedLocations.map((location) => (
+              <TouchableOpacity
+                key={location.floorId}
+                activeOpacity={0.8}
+                style={[
+                  styles.selectionOption,
+                  selectedFloorId === location.floorId &&
+                  styles.selectionOptionActive,
+                ]}
+                onPress={() => handleFloorChange(location.floorId)}
+              >
+                <Text
+                  style={[
+                    styles.selectionOptionText,
+                    selectedFloorId === location.floorId &&
+                    styles.selectionOptionTextActive,
+                  ]}
+                >
+                  {location.floorName || "Floor"}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={styles.locationSelectionLabel}>
+            Assigned Counters
+          </Text>
+
+          <View style={styles.selectionOptions}>
+            {availableCounters.map((counter) => (
+              <TouchableOpacity
+                key={counter.id}
+                activeOpacity={0.8}
+                style={[
+                  styles.selectionOption,
+                  selectedCounterId === counter.id &&
+                  styles.selectionOptionActive,
+                ]}
+                onPress={() => handleCounterChange(counter.id)}
+              >
+                <Text
+                  style={[
+                    styles.selectionOptionText,
+                    selectedCounterId === counter.id &&
+                    styles.selectionOptionTextActive,
+                  ]}
+                >
+                  {counter.name || "Counter"}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+
+        {/* COUNTER SESSION */}
+
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={styles.counterSessionCard}
+          onPress={() => router.push("/counter-session")}
+        >
+          <View style={styles.counterSessionIcon}>
+            <Text style={styles.counterSessionEmoji}>🔐</Text>
+          </View>
+
+          <View style={styles.counterSessionInfo}>
+            <Text style={styles.counterSessionTitle}>
+              Counter Session
+            </Text>
+
+            <Text style={styles.counterSessionSubtitle}>
+              Start your shift, manage counter stock and complete handover.
+            </Text>
+
+            <Text style={styles.counterSessionAction}>
+              Manage Counter Session →
+            </Text>
+          </View>
+
+          <Text style={styles.counterSessionArrow}>›</Text>
+        </TouchableOpacity>
+
 
         {/* STOCK OVERVIEW */}
 
@@ -1149,39 +1263,123 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 
-  notificationButton: {
-    width: 45,
-    height: 45,
-    borderRadius: 15,
-    backgroundColor: "#FFFFFF",
+  // Floor and counter selection
+
+  locationSelectionCard: {
+    marginHorizontal: 17,
+    marginBottom: 20,
+    padding: 16,
+    backgroundColor: COLORS.white,
+    borderRadius: 17,
     borderWidth: 1,
-    borderColor: "#E8EDF5",
-    alignItems: "center",
-    justifyContent: "center",
-    position: "relative",
+    borderColor: COLORS.border,
   },
 
-  notificationBell: {
-    fontSize: 21,
-  },
-
-  notificationBadge: {
-    position: "absolute",
-    top: -5,
-    right: -5,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 4,
-    borderRadius: 10,
-    backgroundColor: "#DC4545",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  notificationBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 9,
+  locationSelectionTitle: {
+    fontSize: 15,
     fontWeight: "900",
+    color: COLORS.text,
+    marginBottom: 15,
   },
+
+  locationSelectionLabel: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: COLORS.secondary,
+    marginBottom: 9,
+    marginTop: 5,
+  },
+
+  selectionOptions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 10,
+  },
+
+  selectionOption: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+
+  selectionOptionActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+
+  selectionOptionText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: COLORS.secondary,
+  },
+
+  selectionOptionTextActive: {
+    color: COLORS.white,
+  },
+
+
+  counterSessionCard: {
+    marginHorizontal: 17,
+    marginBottom: 22,
+    padding: 17,
+    borderRadius: 19,
+    backgroundColor: "#172F70",
+    flexDirection: "row",
+    alignItems: "center",
+    elevation: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+  },
+
+  counterSessionIcon: {
+    width: 49,
+    height: 49,
+    borderRadius: 15,
+    backgroundColor: "#FFFFFF25",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 13,
+  },
+
+  counterSessionEmoji: {
+    fontSize: 23,
+  },
+
+  counterSessionInfo: {
+    flex: 1,
+  },
+
+  counterSessionTitle: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+    fontSize: 15,
+  },
+
+  counterSessionSubtitle: {
+    color: "#D6E1FF",
+    fontSize: 11,
+    marginTop: 6,
+    lineHeight: 17,
+  },
+
+  counterSessionAction: {
+    color: "#AFC7FF",
+    fontSize: 11,
+    fontWeight: "800",
+    marginTop: 9,
+  },
+
+  counterSessionArrow: {
+    fontSize: 30,
+    color: "#FFFFFF",
+    marginLeft: 8,
+  },
+
 
 });

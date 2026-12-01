@@ -11,6 +11,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import LogoutButton from "../components/LogoutButton";
 
 const Header = ({
   title = "Screen",
@@ -46,11 +47,10 @@ const Header = ({
           <Text style={styles.title}>{title}</Text>
         </View>
 
-        {rightComponent && (
-          <View style={styles.rightSection}>
-            {rightComponent}
-          </View>
-        )}
+        <View style={styles.rightSection}>
+          {rightComponent}
+          <LogoutButton />
+        </View>
       </View>
     </SafeAreaView>
   );
