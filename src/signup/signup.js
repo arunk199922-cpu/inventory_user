@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 
 
 import {
@@ -22,22 +23,27 @@ import {
 } from 'firebase/auth';
 
 import {
+  collection,
   doc,
+  getDocs,
   setDoc,
   serverTimestamp,
 } from 'firebase/firestore';
 
 import { auth, db } from '../../config/firebase';
+import { colors } from '../colour/colours';
 
 const Signup = () => {
 
-    const router = useRouter();
+  const router = useRouter();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
 
@@ -94,7 +100,32 @@ const Signup = () => {
         displayName: name.trim(),
       });
 
-      // 3. Create Firestore user document
+      // 3. Assign every existing floor and counter to the new user.
+      const [floorsSnapshot, countersSnapshot] = await Promise.all([
+        getDocs(collection(db, 'floors')),
+        getDocs(collection(db, 'counters')),
+      ]);
+
+      const floors = floorsSnapshot.docs.map((floor) => ({
+        id: floor.id,
+        ...floor.data(),
+      }));
+      const counters = countersSnapshot.docs.map((counter) => ({
+        id: counter.id,
+        ...counter.data(),
+      }));
+      const assignedLocations = floors.map((floor) => ({
+        floorId: floor.id,
+        floorName: floor.floorName || floor.name || 'Floor',
+        counters: counters
+          .filter((counter) => counter.floorId === floor.id)
+          .map((counter) => ({
+            id: counter.id,
+            name: counter.counterName || counter.name || 'Counter',
+          })),
+      }));
+
+      // 4. Create Firestore user document
       await setDoc(doc(db, 'users', user.uid), {
         uid: user.uid,
         name: name.trim(),
@@ -102,6 +133,9 @@ const Signup = () => {
         phone: phone.trim(),
         role: 'user',
         isActive: true,
+        assignedLocations,
+        assignedFloorIds: floors.map((floor) => floor.id),
+        assignedCounterIds: counters.map((counter) => counter.id),
         createdAt: serverTimestamp(),
       });
 
@@ -175,6 +209,10 @@ const Signup = () => {
         keyboardShouldPersistTaps="handled"
       >
 
+        <View style={styles.brandMark}>
+          <Ionicons name="cube-outline" size={28} color={colors.white} />
+        </View>
+
         <Text style={styles.title}>Create Account</Text>
 
         <Text style={styles.subtitle}>
@@ -214,25 +252,65 @@ const Signup = () => {
           maxLength={10}
         />
 
+
         <Text style={styles.label}>Password</Text>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Enter password"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-        />
+        <View style={styles.passwordContainer}>
+          <TextInput
+            style={styles.passwordInput}
+            placeholder="Enter password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+
+          <TouchableOpacity
+            style={styles.eyeButton}
+            onPress={() => setShowPassword(!showPassword)}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+              size={22}
+              color={colors.muted}
+            />
+          </TouchableOpacity>
+        </View>
 
         <Text style={styles.label}>Confirm Password</Text>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Confirm password"
-          value={confirmPassword}
-          onChangeText={setConfirmPassword}
-          secureTextEntry
-        />
+        <View style={styles.passwordContainer}>
+          <TextInput
+            style={styles.passwordInput}
+            placeholder="Confirm password"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry={!showConfirmPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+
+          <TouchableOpacity
+            style={styles.eyeButton}
+            onPress={() =>
+              setShowConfirmPassword(!showConfirmPassword)
+            }
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name={
+                showConfirmPassword
+                  ? 'eye-off-outline'
+                  : 'eye-outline'
+              }
+              size={22}
+              color={colors.muted}
+            />
+          </TouchableOpacity>
+        </View>
+
 
         <TouchableOpacity
           style={[
@@ -260,10 +338,10 @@ const Signup = () => {
         <TouchableOpacity
           onPress={handleLoginNavigation}
         >
-            <Text style={{ color: '#007AFF', marginTop: 20 }}>
-              Already have an account? Login
-            </Text>
-          </TouchableOpacity>
+          <Text style={styles.loginLink}>
+            Already have an account? Login
+          </Text>
+        </TouchableOpacity>
 
       </ScrollView>
 
@@ -277,51 +355,69 @@ const styles = StyleSheet.create({
 
   mainContainer: {
     flex: 1,
-    backgroundColor: '#F5F7FB',
+    backgroundColor: colors.background,
   },
 
   container: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 35,
+    paddingVertical: 32,
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
+  },
+
+  brandMark: {
+    width: 60,
+    height: 60,
+    borderRadius: 19,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 22,
+    alignSelf: 'center',
   },
 
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#1E293B',
-    marginBottom: 8,
+    fontSize: 30,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: 6,
   },
 
   subtitle: {
     fontSize: 14,
-    color: '#64748B',
-    marginBottom: 30,
+    color: colors.muted,
+    textAlign: 'center',
+    marginBottom: 28,
+    lineHeight: 20,
   },
 
   label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#334155',
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
     marginBottom: 8,
   },
 
   input: {
     height: 52,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
+    borderColor: colors.border,
+    borderRadius: 12,
     paddingHorizontal: 15,
-    fontSize: 15,
-    backgroundColor: '#FFFFFF',
-    marginBottom: 18,
+    fontSize: 14,
+    backgroundColor: colors.surface,
+    marginBottom: 16,
+    color: colors.text,
   },
 
   button: {
-    height: 52,
-    backgroundColor: '#2563EB',
-    borderRadius: 10,
+    height: 54,
+    backgroundColor: colors.primary,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 10,
@@ -332,9 +428,45 @@ const styles = StyleSheet.create({
   },
 
   buttonText: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: 'bold',
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: '700',
   },
+
+  loginLink: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginTop: 20,
+  },
+
+
+passwordContainer: {
+  height: 52,
+  flexDirection: 'row',
+  alignItems: 'center',
+  borderWidth: 1,
+  borderColor: colors.border,
+  borderRadius: 12,
+  backgroundColor: colors.surface,
+  marginBottom: 16,
+},
+
+passwordInput: {
+  flex: 1,
+  height: '100%',
+  paddingHorizontal: 15,
+  fontSize: 14,
+  color: colors.text,
+},
+
+eyeButton: {
+  height: 52,
+  width: 48,
+  alignItems: 'center',
+  justifyContent: 'center',
+},
+
 
 });

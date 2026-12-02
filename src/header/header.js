@@ -5,13 +5,11 @@ import {
   Text,
   View,
   TouchableOpacity,
-  Platform,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import LogoutButton from "../components/LogoutButton";
 
 const Header = ({
   title = "Screen",
@@ -39,6 +37,8 @@ const Header = ({
               style={styles.backButton}
               onPress={handleBack}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
             >
               <Ionicons name="arrow-back" size={24} color="#222" />
             </TouchableOpacity>
@@ -47,10 +47,9 @@ const Header = ({
           <Text style={styles.title}>{title}</Text>
         </View>
 
-        <View style={styles.rightSection}>
-          {rightComponent}
-          <LogoutButton />
-        </View>
+        {rightComponent ? (
+          <View style={styles.rightSection}>{rightComponent}</View>
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -63,30 +62,35 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
   },
   container: {
-    height: 60,
+    minHeight: 60,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
     backgroundColor: "#fff",
     borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    borderBottomColor: "#E8EDF5",
   },
   leftSection: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
   },
   backButton: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     justifyContent: "center",
-    alignItems: "flex-start",
+    alignItems: "center",
+    borderRadius: 18,
+    backgroundColor: "#F4F7FB",
   },
   title: {
     fontSize: 18,
     fontWeight: "600",
-    color: "#222",
+    color: "#17233C",
     marginLeft: 8,
+    flexShrink: 1,
   },
   rightSection: {
     flexDirection: "row",

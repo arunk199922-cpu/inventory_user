@@ -11,7 +11,7 @@ import { useRouter } from "expo-router";
 import { signOut } from "firebase/auth";
 import { auth } from "../../config/firebase";
 
-export default function LogoutButton({ light = false, style }) {
+export default function LogoutButton({ light = false, compact = false, style }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
@@ -37,7 +37,12 @@ export default function LogoutButton({ light = false, style }) {
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel="Log out"
-      style={[styles.button, style]}
+      style={[
+        styles.button,
+        compact && styles.compactButton,
+        light && styles.lightButton,
+        style,
+      ]}
       onPress={handleLogout}
       disabled={loading}
       activeOpacity={0.7}
@@ -47,7 +52,7 @@ export default function LogoutButton({ light = false, style }) {
       ) : (
         <>
           <Ionicons name="log-out-outline" size={20} color={color} />
-          <Text style={[styles.label, { color }]}>Log out</Text>
+          {!compact && <Text style={[styles.label, { color }]}>Log out</Text>}
         </>
       )}
     </TouchableOpacity>
@@ -58,8 +63,22 @@ const styles = StyleSheet.create({
   button: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
     paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: "#F4F7FB",
+    borderWidth: 1,
+    borderColor: "#E8EDF5",
+  },
+  lightButton: {
+    backgroundColor: "#FFFFFF20",
+    borderColor: "#FFFFFF35",
+  },
+  compactButton: {
+    width: 38,
+    height: 38,
+    justifyContent: "center",
+    paddingHorizontal: 0,
   },
   label: {
     fontSize: 13,

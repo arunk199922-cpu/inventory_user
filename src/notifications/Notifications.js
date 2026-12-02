@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -20,6 +20,7 @@ import {
   markAllNotificationsAsRead,
   formatNotificationDate,
 } from "../services/notificationService";
+import SearchBar from "../components/SearchBar";
 
 const COLORS = {
   background: "#F4F7FB",
@@ -82,6 +83,21 @@ export default function Notifications() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const filteredNotifications = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return notifications;
+
+    return notifications.filter((notification) =>
+      [
+        notification.title,
+        notification.message,
+        notification.orderNumber,
+        notification.type,
+      ].some((value) => String(value || "").toLowerCase().includes(query))
+    );
+  }, [notifications, searchQuery]);
 
   // ----------------------------------
   // REAL-TIME LISTENER
@@ -283,19 +299,35 @@ export default function Notifications() {
         <Text style={styles.inlineError}>{error}</Text>
       ) : null}
 
+      {notifications.length > 0 && (
+        <SearchBar
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search notifications or order number..."
+          style={styles.searchBar}
+        />
+      )}
+
       <FlatList
-        data={notifications}
+        data={filteredNotifications}
         keyExtractor={(item) => item.id}
         renderItem={renderNotification}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>🔔</Text>
-            <Text style={styles.emptyTitle}>You're all caught up!</Text>
+            <Text style={styles.emptyIcon}>
+              {searchQuery.trim() && notifications.length > 0 ? "⌕" : "🔔"}
+            </Text>
+            <Text style={styles.emptyTitle}>
+              {searchQuery.trim() && notifications.length > 0
+                ? "No matching notifications"
+                : "You're all caught up!"}
+            </Text>
             <Text style={styles.emptyMessage}>
-              You don't have any notifications yet.
-              We'll let you know when your stock requests are updated.
+              {searchQuery.trim() && notifications.length > 0
+                ? "Try a different title, message, or order number."
+                : "You don't have any notifications yet. We'll let you know when your stock requests are updated."}
             </Text>
           </View>
         }
@@ -371,6 +403,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+  },
+
+  searchBar: {
+    marginHorizontal: 16,
+    marginBottom: 10,
   },
 
   sectionTitle: {

@@ -11,8 +11,10 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  Modal
 } from "react-native";
 import { useRouter } from "expo-router";
+import SearchBar from "../components/SearchBar";
 
 import {
   getSalesUserProfile,
@@ -32,9 +34,10 @@ export default function ReceiveStock() {
   const [sessionStatus, setSessionStatus] = useState(null);
   const [quantities, setQuantities] = useState({});
   const [remarks, setRemarks] = useState({});
-
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
+  const [dropdownType, setDropdownType] = useState(null);
 
   const selectedLocation = useMemo(
     () => assignedLocations.find((location) => location.floorId === selectedFloorId),
@@ -42,6 +45,29 @@ export default function ReceiveStock() {
   );
 
   const availableCounters = selectedLocation?.counters || [];
+  const filteredRequests = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return requests;
+
+    return requests.filter((request) => {
+      const requestFields = [
+        request.id,
+        request.status,
+        request.floorName,
+        request.counterName,
+        request.remarks,
+      ];
+      const matchesRequest = requestFields.some((value) =>
+        String(value || "").toLowerCase().includes(query)
+      );
+      const matchesProduct = (request.items || []).some((item) =>
+        [item.productName, item.csnNumber, item.productId]
+          .some((value) => String(value || "").toLowerCase().includes(query))
+      );
+
+      return matchesRequest || matchesProduct;
+    });
+  }, [requests, searchQuery]);
 
   const loadRequests = useCallback(async (floorId, counterId) => {
     if (!floorId || !counterId) {
@@ -144,6 +170,7 @@ export default function ReceiveStock() {
     setSelectedCounterId(firstCounterId);
     setRequests([]);
     setQuantities({});
+    setSearchQuery("");
     if (floorId && firstCounterId) {
       await loadRequests(floorId, firstCounterId);
     }
@@ -153,6 +180,7 @@ export default function ReceiveStock() {
     setSelectedCounterId(counterId);
     setRequests([]);
     setQuantities({});
+    setSearchQuery("");
     if (selectedFloorId && counterId) {
       await loadRequests(selectedFloorId, counterId);
     }
@@ -324,56 +352,81 @@ export default function ReceiveStock() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.header}>
-          <Text style={styles.title}>Receive Stock</Text>
-
           <Text style={styles.subtitle}>
             Confirm the products received at your assigned counter.
           </Text>
 
           <View style={styles.locationSelectorCard}>
-            <Text style={styles.selectorLabel}>Select Floor</Text>
-            <View style={styles.optionWrap}>
-              {assignedLocations.map((location) => (
-                <TouchableOpacity
-                  key={location.floorId}
-                  style={[
-                    styles.locationOption,
-                    selectedFloorId === location.floorId && styles.selectedLocationOption,
-                  ]}
-                  onPress={() => handleFloorChange(location.floorId)}
-                >
-                  <Text style={[
-                    styles.locationOptionText,
-                    selectedFloorId === location.floorId && styles.selectedLocationOptionText,
-                  ]}>
-                    {location.floorName || "Floor"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+            <View style={styles.selectorHeader}>
+              <View>
+                <Text style={styles.selectorTitle}>Stock Location</Text>
+                <Text style={styles.selectorSubtitle}>
+                  Choose where you are receiving stock
+                </Text>
+              </View>
+              <View style={styles.locationIcon}>
+                <Text style={styles.locationIconText}>⌖</Text>
+              </View>
             </View>
 
-            <Text style={styles.selectorLabel}>Select Counter</Text>
-            <View style={styles.optionWrap}>
-              {availableCounters.map((counter) => (
+            <View style={styles.dropdownRow}>
+              {/* Floor dropdown */}
+              <View style={styles.dropdownColumn}>
+                <Text style={styles.selectorLabel}>Floor</Text>
+
                 <TouchableOpacity
-                  key={counter.id}
-                  style={[
-                    styles.locationOption,
-                    selectedCounterId === counter.id && styles.selectedLocationOption,
-                  ]}
-                  onPress={() => handleCounterChange(counter.id)}
+                  activeOpacity={0.8}
+                  style={styles.dropdownButton}
+                  onPress={() => setDropdownType("floor")}
                 >
-                  <Text style={[
-                    styles.locationOptionText,
-                    selectedCounterId === counter.id && styles.selectedLocationOptionText,
-                  ]}>
-                    {counter.name || "Counter"}
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.dropdownValue,
+                      !selectedLocation && styles.dropdownPlaceholder,
+                    ]}
+                  >
+                    {selectedLocation?.floorName || "Select floor"}
                   </Text>
+
+                  <Text style={styles.dropdownArrow}>⌄</Text>
                 </TouchableOpacity>
-              ))}
+              </View>
+
+              {/* Counter dropdown */}
+              <View style={styles.dropdownColumn}>
+                <Text style={styles.selectorLabel}>Counter</Text>
+
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  style={[
+                    styles.dropdownButton,
+                    !availableCounters.length && styles.dropdownDisabled,
+                  ]}
+                  disabled={!availableCounters.length}
+                  onPress={() => setDropdownType("counter")}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.dropdownValue,
+                      !selectedCounterId && styles.dropdownPlaceholder,
+                    ]}
+                  >
+                    {availableCounters.find(
+                      (counter) => counter.id === selectedCounterId
+                    )?.name || "Select counter"}
+                  </Text>
+
+                  <Text style={styles.dropdownArrow}>⌄</Text>
+                </TouchableOpacity>
+              </View>
             </View>
+
             {!selectedCounterId && (
-              <Text style={styles.noLocationText}>No counter is assigned to this floor.</Text>
+              <Text style={styles.noLocationText}>
+                No counter is assigned to this floor.
+              </Text>
             )}
           </View>
 
@@ -391,15 +444,15 @@ export default function ReceiveStock() {
               </Text>
               {(sessionStatus.reason === "not_started" ||
                 sessionStatus.reason === "not_active") && (
-                <TouchableOpacity
-                  style={styles.sessionButton}
-                  onPress={() => router.push("/counter-session")}
-                >
-                  <Text style={styles.sessionButtonText}>
-                    Manage Counter Session
-                  </Text>
-                </TouchableOpacity>
-              )}
+                  <TouchableOpacity
+                    style={styles.sessionButton}
+                    onPress={() => router.push("/counter-session")}
+                  >
+                    <Text style={styles.sessionButtonText}>
+                      Manage Counter Session
+                    </Text>
+                  </TouchableOpacity>
+                )}
             </View>
           )}
 
@@ -410,6 +463,15 @@ export default function ReceiveStock() {
             <Text style={styles.refreshText}>Refresh Requests</Text>
           </TouchableOpacity>
         </View>
+
+        {requests.length > 0 && (
+          <SearchBar
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search request, product, CSN, or location..."
+            style={styles.searchBar}
+          />
+        )}
 
         {requests.length === 0 ? (
           <View style={styles.emptyCard}>
@@ -423,8 +485,15 @@ export default function ReceiveStock() {
                 : "No assigned counter is available. Please contact your administrator."}
             </Text>
           </View>
+        ) : filteredRequests.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>No matching requests</Text>
+            <Text style={styles.emptyText}>
+              Try a different request ID, product name, CSN, or location.
+            </Text>
+          </View>
         ) : (
-          requests.map((request) => (
+          filteredRequests.map((request) => (
             <View style={styles.requestCard} key={request.id}>
               <View style={styles.requestHeader}>
                 <View>
@@ -552,7 +621,7 @@ export default function ReceiveStock() {
                   styles.receiveButton,
                   (processingId !== null ||
                     !sessionStatus?.canReceive) &&
-                    styles.disabledButton,
+                  styles.disabledButton,
                 ]}
                 onPress={() => handleReceive(request)}
                 disabled={
@@ -571,6 +640,100 @@ export default function ReceiveStock() {
           ))
         )}
       </ScrollView>
+      <Modal
+        visible={dropdownType !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDropdownType(null)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          style={styles.modalOverlay}
+          onPress={() => setDropdownType(null)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.dropdownModal}
+            onPress={() => { }}
+          >
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>
+                  {dropdownType === "floor"
+                    ? "Select Floor"
+                    : "Select Counter"}
+                </Text>
+                <Text style={styles.modalSubtitle}>
+                  Choose your assigned location
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.modalCloseButton}
+                onPress={() => setDropdownType(null)}
+              >
+                <Text style={styles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.dropdownOptions}
+              keyboardShouldPersistTaps="handled"
+            >
+              {(dropdownType === "floor"
+                ? assignedLocations
+                : availableCounters
+              ).map((item) => {
+                const itemId =
+                  dropdownType === "floor" ? item.floorId : item.id;
+
+                const itemName =
+                  dropdownType === "floor"
+                    ? item.floorName
+                    : item.name;
+
+                const isSelected =
+                  dropdownType === "floor"
+                    ? selectedFloorId === itemId
+                    : selectedCounterId === itemId;
+
+                return (
+                  <TouchableOpacity
+                    key={itemId}
+                    activeOpacity={0.75}
+                    style={[
+                      styles.dropdownOption,
+                      isSelected && styles.dropdownOptionSelected,
+                    ]}
+                    onPress={() => {
+                      setDropdownType(null);
+
+                      if (dropdownType === "floor") {
+                        handleFloorChange(itemId);
+                      } else {
+                        handleCounterChange(itemId);
+                      }
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.dropdownOptionText,
+                        isSelected && styles.dropdownOptionTextSelected,
+                      ]}
+                    >
+                      {itemName || "Unnamed"}
+                    </Text>
+
+                    {isSelected && (
+                      <Text style={styles.selectedCheck}>✓</Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -595,17 +758,13 @@ const styles = StyleSheet.create({
     color: "#64748b",
   },
   header: {
-    marginBottom: 20,
-  },
-  title: {
-    fontSize: 25,
-    fontWeight: "700",
-    color: "#202938",
+    marginBottom: 18,
+    paddingTop: 4,
   },
   subtitle: {
     fontSize: 14,
     color: "#64748b",
-    marginTop: 7,
+    lineHeight: 20,
   },
   refreshButton: {
     alignSelf: "flex-start",
@@ -618,22 +777,6 @@ const styles = StyleSheet.create({
   refreshText: {
     color: "#3156d3",
     fontWeight: "600",
-  },
-  locationSelectorCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#e8ebf0",
-    padding: 14,
-    marginTop: 16,
-    marginBottom: 18,
-  },
-  selectorLabel: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#334155",
-    marginBottom: 9,
-    marginTop: 5,
   },
   optionWrap: {
     flexDirection: "row",
@@ -660,11 +803,6 @@ const styles = StyleSheet.create({
   },
   selectedLocationOptionText: {
     color: "#3156d3",
-  },
-  noLocationText: {
-    color: "#b45309",
-    fontSize: 12,
-    marginTop: 4,
   },
   sessionNotice: {
     backgroundColor: "#fff7ed",
@@ -703,6 +841,9 @@ const styles = StyleSheet.create({
     padding: 25,
     borderRadius: 12,
     alignItems: "center",
+  },
+  searchBar: {
+    marginBottom: 14,
   },
   emptyTitle: {
     fontSize: 17,
@@ -855,5 +996,197 @@ const styles = StyleSheet.create({
   },
   disabledButton: {
     opacity: 0.6,
+  },
+  locationSelectorCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#e8edf5",
+    padding: 16,
+    marginTop: 16,
+    marginBottom: 18,
+    shadowColor: "#0f172a",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+
+  selectorHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 18,
+  },
+
+  selectorTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#172033",
+  },
+
+  selectorSubtitle: {
+    fontSize: 12,
+    color: "#8792a5",
+    marginTop: 4,
+  },
+
+  locationIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "#eef2ff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  locationIconText: {
+    fontSize: 24,
+    color: "#4f46e5",
+  },
+
+  dropdownRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+  },
+
+  dropdownColumn: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  selectorLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#64748b",
+    marginBottom: 8,
+  },
+
+  dropdownButton: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderColor: "#dfe5ef",
+    borderRadius: 12,
+    backgroundColor: "#f8fafc",
+    paddingHorizontal: 12,
+  },
+
+  dropdownValue: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#253047",
+    marginRight: 6,
+  },
+
+  dropdownPlaceholder: {
+    color: "#94a3b8",
+    fontWeight: "500",
+  },
+
+  dropdownArrow: {
+    fontSize: 20,
+    color: "#64748b",
+    marginTop: -4,
+  },
+
+  dropdownDisabled: {
+    opacity: 0.5,
+  },
+
+  noLocationText: {
+    color: "#b45309",
+    fontSize: 12,
+    marginTop: 10,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    justifyContent: "center",
+    padding: 22,
+  },
+
+  dropdownModal: {
+    backgroundColor: "#ffffff",
+    borderRadius: 20,
+    padding: 18,
+    maxHeight: "75%",
+  },
+
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 16,
+  },
+
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#172033",
+  },
+
+  modalSubtitle: {
+    fontSize: 12,
+    color: "#8792a5",
+    marginTop: 4,
+  },
+
+  modalCloseButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "#f1f5f9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  modalCloseText: {
+    fontSize: 16,
+    color: "#64748b",
+  },
+
+  dropdownOptions: {
+    maxHeight: 400,
+  },
+
+  dropdownOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 15,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#edf1f7",
+    marginBottom: 8,
+    backgroundColor: "#ffffff",
+  },
+
+  dropdownOptionSelected: {
+    backgroundColor: "#eef2ff",
+    borderColor: "#c7d2fe",
+  },
+
+  dropdownOptionText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#475569",
+  },
+
+  dropdownOptionTextSelected: {
+    color: "#4338ca",
+    fontWeight: "800",
+  },
+
+  selectedCheck: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: "#4f46e5",
   },
 });

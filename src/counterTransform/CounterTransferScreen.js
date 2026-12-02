@@ -1,17 +1,17 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
-  FlatList,
   ActivityIndicator,
   Alert,
   ScrollView,
   StyleSheet,
 } from "react-native";
+import SearchBar from "../components/SearchBar";
 
 import {
   getAvailableCounters,
@@ -22,6 +22,8 @@ import {
 export default function CounterTransferScreen() {
   const [counters, setCounters] = useState([]);
   const [products, setProducts] = useState([]);
+  const [counterSearch, setCounterSearch] = useState("");
+  const [productSearch, setProductSearch] = useState("");
 
   const [selectedCounter, setSelectedCounter] = useState(null);
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -32,6 +34,26 @@ export default function CounterTransferScreen() {
   const [loading, setLoading] = useState(true);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const filteredCounters = useMemo(() => {
+    const query = counterSearch.trim().toLowerCase();
+    if (!query) return counters;
+
+    return counters.filter((counter) =>
+      [counter.counterName, counter.floorName, counter.id]
+        .some((value) => String(value || "").toLowerCase().includes(query))
+    );
+  }, [counters, counterSearch]);
+
+  const filteredProducts = useMemo(() => {
+    const query = productSearch.trim().toLowerCase();
+    if (!query) return products;
+
+    return products.filter((product) =>
+      [product.productName, product.csnNumber, product.productId]
+        .some((value) => String(value || "").toLowerCase().includes(query))
+    );
+  }, [products, productSearch]);
 
   useEffect(() => {
     loadCounters();
@@ -56,6 +78,7 @@ export default function CounterTransferScreen() {
       setSelectedProduct(null);
       setQuantity("");
       setProducts([]);
+      setProductSearch("");
 
       setLoadingProducts(true);
 
@@ -183,7 +206,16 @@ export default function CounterTransferScreen() {
           No other active counters available.
         </Text>
       ) : (
-        counters.map((counter) => (
+        <>
+          <SearchBar
+            value={counterSearch}
+            onChangeText={setCounterSearch}
+            placeholder="Search counters or floors..."
+            style={styles.searchBar}
+          />
+          {filteredCounters.length === 0 ? (
+            <Text style={styles.empty}>No counters match your search.</Text>
+          ) : filteredCounters.map((counter) => (
           <TouchableOpacity
             key={counter.id}
             style={[
@@ -209,7 +241,8 @@ export default function CounterTransferScreen() {
                 : "Select"}
             </Text>
           </TouchableOpacity>
-        ))
+          ))}
+        </>
       )}
 
       {selectedCounter && (
@@ -225,40 +258,50 @@ export default function CounterTransferScreen() {
               No available products at this counter.
             </Text>
           ) : (
-            products.map((product) => (
-              <TouchableOpacity
-                key={product.id}
-                style={[
-                  styles.productCard,
-                  selectedProduct?.id === product.id &&
-                    styles.selectedCard,
-                ]}
-                onPress={() => {
-                  setSelectedProduct(product);
-                  setQuantity("");
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>
-                    {product.productName}
-                  </Text>
+            <>
+              <SearchBar
+                value={productSearch}
+                onChangeText={setProductSearch}
+                placeholder="Search product name or CSN..."
+                style={styles.searchBar}
+              />
+              {filteredProducts.length === 0 ? (
+                <Text style={styles.empty}>No products match your search.</Text>
+              ) : filteredProducts.map((product) => (
+                <TouchableOpacity
+                  key={product.id}
+                  style={[
+                    styles.productCard,
+                    selectedProduct?.id === product.id &&
+                      styles.selectedCard,
+                  ]}
+                  onPress={() => {
+                    setSelectedProduct(product);
+                    setQuantity("");
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>
+                      {product.productName}
+                    </Text>
 
-                  <Text style={styles.secondary}>
-                    CSN: {product.csnNumber || "-"}
-                  </Text>
-                </View>
+                    <Text style={styles.secondary}>
+                      CSN: {product.csnNumber || "-"}
+                    </Text>
+                  </View>
 
-                <View style={styles.stockBox}>
-                  <Text style={styles.stockNumber}>
-                    {product.availableQuantity}
-                  </Text>
+                  <View style={styles.stockBox}>
+                    <Text style={styles.stockNumber}>
+                      {product.availableQuantity}
+                    </Text>
 
-                  <Text style={styles.secondary}>
-                    Available
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            ))
+                    <Text style={styles.secondary}>
+                      Available
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </>
           )}
         </>
       )}
@@ -346,6 +389,9 @@ const styles = StyleSheet.create({
     marginTop: 22,
     marginBottom: 12,
     color: "#172033",
+  },
+  searchBar: {
+    marginBottom: 12,
   },
   counterCard: {
     backgroundColor: "#fff",

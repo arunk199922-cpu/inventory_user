@@ -1,5 +1,5 @@
-import ComingSoonScreen from '../src/components/ComingSoonScreen';
+import Profile from "../src/profile/ProfileScreen";
 
-export default function ProfileScreen() {
-  return <ComingSoonScreen title="Profile" />;
+export default function ProfileScreenRoute() {
+  return <Profile />;
 }

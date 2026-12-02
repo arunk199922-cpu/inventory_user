@@ -1,12 +1,21 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import Header from '../header/header';
+import { colors } from '../colour/colours';
 
 export default function ComingSoonScreen({ title }) {
   return (
     <SafeAreaView style={styles.container}>
+      <Header title={title} />
       <View style={styles.content}>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.message}>This screen is coming soon.</Text>
+        <View style={styles.iconContainer}>
+          <Ionicons name="construct-outline" size={30} color={colors.primary} />
+        </View>
+        <Text style={styles.title}>Coming soon</Text>
+        <Text style={styles.message}>
+          The {title.toLowerCase()} screen is being prepared.
+        </Text>
       </View>
     </SafeAreaView>
   );
@@ -15,7 +24,7 @@ export default function ComingSoonScreen({ title }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F4F7FB',
+    backgroundColor: colors.background,
   },
   content: {
     flex: 1,
@@ -23,14 +32,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
+  iconContainer: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
+    marginBottom: 18,
+  },
   title: {
-    color: '#172554',
+    color: colors.text,
     fontSize: 24,
     fontWeight: '700',
   },
   message: {
-    color: '#64748B',
+    color: colors.muted,
     fontSize: 16,
     marginTop: 8,
+    textAlign: 'center',
   },
 });

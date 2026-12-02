@@ -1,14 +1,11 @@
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   RefreshControl,
   SafeAreaView,
-  ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -17,6 +14,7 @@ import {
 
 import { getMyOrders } from "../services/myOrdersService";
 import Header from "../header/header";
+import SearchBar from "../components/SearchBar";
 
 // ==========================================
 // STATUS CONFIGURATION
@@ -349,6 +347,7 @@ export default function MyOrders() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const loadOrders = useCallback(async () => {
     try {
@@ -386,6 +385,34 @@ export default function MyOrders() {
     }
   };
 
+  const filteredOrders = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return orders;
+
+    return orders.filter((order) => {
+      const requestFields = [
+        order.id,
+        order.orderNumber,
+        order.status,
+        order.floorName,
+        order.counterName,
+        order.adminRemarks,
+        order.receiptRemarks,
+        order.remarks,
+      ];
+      const matchesOrder = requestFields.some((value) =>
+        String(value || "").toLowerCase().includes(query)
+      );
+      const matchesProduct = (Array.isArray(order.items) ? order.items : [])
+        .some((item) =>
+          [item.productName, item.csnNumber, item.productId]
+            .some((value) => String(value || "").toLowerCase().includes(query))
+        );
+
+      return matchesOrder || matchesProduct;
+    });
+  }, [orders, searchQuery]);
+
   if (loading) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
@@ -404,10 +431,6 @@ export default function MyOrders() {
       {/* HEADER */}
 
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>
-          My Orders
-        </Text>
-
         <Text style={styles.headerSubtitle}>
           Track your stock requests and deliveries
         </Text>
@@ -417,9 +440,20 @@ export default function MyOrders() {
 
       <View style={styles.orderCountContainer}>
         <Text style={styles.orderCountText}>
-          Total Orders: {orders.length}
+          {searchQuery.trim() && orders.length > 0
+            ? `Showing ${filteredOrders.length} of ${orders.length} orders`
+            : `Total Orders: ${orders.length}`}
         </Text>
       </View>
+
+      {orders.length > 0 && (
+        <SearchBar
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search order, product, CSN, or location..."
+          style={styles.searchBar}
+        />
+      )}
 
       {error ? (
         <View style={styles.errorContainer}>
@@ -434,13 +468,13 @@ export default function MyOrders() {
         </View>
       ) : (
         <FlatList
-          data={orders}
+          data={filteredOrders}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <OrderCard order={item} />
           )}
           contentContainerStyle={
-            orders.length === 0
+            filteredOrders.length === 0
               ? styles.emptyList
               : styles.listContent
           }
@@ -454,11 +488,15 @@ export default function MyOrders() {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyTitle}>
-                No Orders Found
+                {searchQuery.trim() && orders.length > 0
+                  ? "No Matching Orders"
+                  : "No Orders Found"}
               </Text>
 
               <Text style={styles.emptySubtitle}>
-                Your stock requests will appear here.
+                {searchQuery.trim() && orders.length > 0
+                  ? "Try another order number, product name, CSN, or location."
+                  : "Your stock requests will appear here."}
               </Text>
             </View>
           }
@@ -475,14 +513,14 @@ export default function MyOrders() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#F4F7FB",
   },
 
   loadingContainer: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#F4F7FB",
   },
 
   loadingText: {
@@ -497,21 +535,20 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
 
-  headerTitle: {
-    fontSize: 25,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-
   headerSubtitle: {
     fontSize: 13,
     color: "#64748B",
-    marginTop: 5,
+    lineHeight: 19,
   },
 
   orderCountContainer: {
     paddingHorizontal: 20,
     paddingVertical: 10,
+  },
+
+  searchBar: {
+    marginHorizontal: 16,
+    marginBottom: 10,
   },
 
   orderCountText: {

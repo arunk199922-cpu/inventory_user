@@ -11,7 +11,9 @@ import {
     TextInput,
     TouchableOpacity,
     View,
+    Modal,
 } from "react-native";
+import SearchBar from "../components/SearchBar";
 
 import {
     getCounterSessionProfile,
@@ -22,6 +24,100 @@ import {
 
 import Header from "../header/header";
 
+function CustomDropdown({
+    label,
+    value,
+    options,
+    onSelect,
+    placeholder,
+    disabled = false,
+}) {
+    const [visible, setVisible] = useState(false);
+
+    const selectedOption = options.find(
+        (item) => item.value === value
+    );
+
+    return (
+        <View style={styles.dropdownContainer}>
+            <Text style={styles.label}>{label}</Text>
+
+            <TouchableOpacity
+                style={[
+                    styles.dropdown,
+                    disabled && styles.disabled,
+                ]}
+                onPress={() => setVisible(true)}
+                disabled={disabled}
+            >
+                <Text style={styles.dropdownText}>
+                    {selectedOption?.label || placeholder}
+                </Text>
+
+                <Text style={styles.dropdownArrow}>▼</Text>
+            </TouchableOpacity>
+
+            <Modal
+                visible={visible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setVisible(false)}
+            >
+                <TouchableOpacity
+                    style={styles.modalOverlay}
+                    activeOpacity={1}
+                    onPress={() => setVisible(false)}
+                >
+                    <View style={styles.dropdownModal}>
+                        <Text style={styles.dropdownTitle}>
+                            {label}
+                        </Text>
+
+                        <ScrollView
+                            style={{ maxHeight: 300 }}
+                            keyboardShouldPersistTaps="handled"
+                        >
+                            {options.map((item) => (
+                                <TouchableOpacity
+                                    key={item.value}
+                                    style={[
+                                        styles.dropdownOption,
+                                        value === item.value &&
+                                        styles.dropdownOptionSelected,
+                                    ]}
+                                    onPress={() => {
+                                        onSelect(item.value);
+                                        setVisible(false);
+                                    }}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.dropdownOptionText,
+                                            value === item.value &&
+                                            styles.dropdownOptionSelectedText,
+                                        ]}
+                                    >
+                                        {item.label}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </ScrollView>
+
+                        <TouchableOpacity
+                            style={styles.dropdownCancel}
+                            onPress={() => setVisible(false)}
+                        >
+                            <Text style={styles.dropdownCancelText}>
+                                Cancel
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </TouchableOpacity>
+            </Modal>
+        </View>
+    );
+}
+
 export default function CounterSession() {
     const [profile, setProfile] = useState(null);
     const [selectedFloorId, setSelectedFloorId] = useState("");
@@ -31,6 +127,7 @@ export default function CounterSession() {
     const [session, setSession] = useState(null);
     const [closingQuantities, setClosingQuantities] = useState({});
     const [remarks, setRemarks] = useState("");
+    const [stockSearch, setStockSearch] = useState("");
 
     const [loading, setLoading] = useState(true);
     const [processing, setProcessing] = useState(false);
@@ -44,6 +141,25 @@ export default function CounterSession() {
     );
 
     const counters = selectedLocation?.counters || [];
+    const filteredInventory = useMemo(() => {
+        const query = stockSearch.trim().toLowerCase();
+        if (!query) return inventory;
+
+        return inventory.filter((item) =>
+            [item.productName, item.csnNumber, item.productId]
+                .some((value) => String(value || "").toLowerCase().includes(query))
+        );
+    }, [inventory, stockSearch]);
+    const filteredOpeningStock = useMemo(() => {
+        const query = stockSearch.trim().toLowerCase();
+        const openingStock = session?.openingStock || [];
+        if (!query) return openingStock;
+
+        return openingStock.filter((item) =>
+            [item.productName, item.csnNumber, item.productId]
+                .some((value) => String(value || "").toLowerCase().includes(query))
+        );
+    }, [session, stockSearch]);
 
     const loadData = async (
         floorId = selectedFloorId,
@@ -127,6 +243,7 @@ export default function CounterSession() {
         setSelectedCounterId(firstCounter?.id || "");
         setSession(null);
         setInventory([]);
+        setStockSearch("");
 
         if (firstCounter) {
             await loadData(floorId, firstCounter.id);
@@ -137,6 +254,7 @@ export default function CounterSession() {
         setSelectedCounterId(counterId);
         setSession(null);
         setInventory([]);
+        setStockSearch("");
         await loadData(selectedFloorId, counterId);
     };
 
@@ -246,64 +364,82 @@ export default function CounterSession() {
                 contentContainerStyle={styles.content}
                 keyboardShouldPersistTaps="handled"
             >
-                <Text style={styles.heading}>Counter Session Management</Text>
                 <Text style={styles.subtitle}>
-                    Start your counter responsibility, verify stock and complete handover.
+                    Select a floor and counter to review stock and manage your shift.
                 </Text>
 
-                <Text style={styles.label}>Select Floor</Text>
+                {/* Floor and Counter Dropdowns - Same Line */}
+                <View style={styles.selectionActionRow}>
 
-                <View style={styles.selectorList}>
-                    {profile?.assignedLocations?.map((location) => (
-                        <TouchableOpacity
-                            key={location.floorId}
-                            style={[
-                                styles.selector,
-                                selectedFloorId === location.floorId &&
-                                styles.selectedSelector,
-                            ]}
-                            onPress={() => handleFloorChange(location.floorId)}
+                    <View style={styles.selectionDropdown}>
+                        <CustomDropdown
+                            label="Select Floor"
+                            value={selectedFloorId}
+                            placeholder="Choose Floor"
                             disabled={processing}
-                        >
-                            <Text
-                                style={[
-                                    styles.selectorText,
-                                    selectedFloorId === location.floorId &&
-                                    styles.selectedText,
-                                ]}
-                            >
-                                {location.floorName}
-                            </Text>
-                        </TouchableOpacity>
-                    ))}
+                            options={
+                                profile?.assignedLocations?.map((location) => ({
+                                    label: location.floorName,
+                                    value: location.floorId,
+                                })) || []
+                            }
+                            onSelect={handleFloorChange}
+                        />
+                    </View>
+
+                    <View style={styles.selectionDropdown}>
+                        <CustomDropdown
+                            label="Select Counter"
+                            value={selectedCounterId}
+                            placeholder="Choose Counter"
+                            disabled={processing || !counters.length}
+                            options={counters.map((counter) => ({
+                                label: counter.name || "Counter",
+                                value: counter.id,
+                            }))}
+                            onSelect={handleCounterChange}
+                        />
+                    </View>
+
                 </View>
 
-                <Text style={styles.label}>Select Counter</Text>
-
-                <View style={styles.selectorList}>
-                    {counters.map((counter) => (
+                {/* Session Actions - Directly Below Dropdowns */}
+                <View style={styles.topActionRow}>
+                    {!activeSession && (
                         <TouchableOpacity
-                            key={counter.id}
                             style={[
-                                styles.selector,
-                                selectedCounterId === counter.id &&
-                                styles.selectedSelector,
+                                styles.topStartButton,
+                                (processing || loading || !inventory.length) &&
+                                styles.disabled,
                             ]}
-                            onPress={() => handleCounterChange(counter.id)}
-                            disabled={processing}
+                            onPress={handleStartSession}
+                            disabled={processing || loading || !inventory.length}
                         >
-                            <Text
-                                style={[
-                                    styles.selectorText,
-                                    selectedCounterId === counter.id &&
-                                    styles.selectedText,
-                                ]}
-                            >
-                                {counter.name || "Counter"}
-                            </Text>
+                            {processing ? (
+                                <ActivityIndicator color="#FFFFFF" />
+                            ) : (
+                                <Text style={styles.topStartButtonText}>
+                                    Start Counter Session
+                                </Text>
+                            )}
                         </TouchableOpacity>
-                    ))}
+                    )}
+
+                    <TouchableOpacity
+                        style={[
+                            styles.topRefreshButton,
+                            activeSession && { flex: 1 },
+                            (processing || loading) && styles.disabled,
+                        ]}
+                        onPress={() => loadData()}
+                        disabled={processing || loading}
+                    >
+                        <Text style={styles.topRefreshButtonText}>
+                            ↻ Refresh
+                        </Text>
+                    </TouchableOpacity>
                 </View>
+
 
                 {loading ? (
                     <ActivityIndicator
@@ -344,9 +480,18 @@ export default function CounterSession() {
                                     </Text>
                                 </View>
 
+                                {(session.openingStock?.length > 0 || inventory.length > 0) && (
+                                    <SearchBar
+                                        value={stockSearch}
+                                        onChangeText={setStockSearch}
+                                        placeholder="Search products by name or CSN..."
+                                        style={styles.stockSearch}
+                                    />
+                                )}
+
                                 <Text style={styles.sectionTitle}>Opening Stock</Text>
 
-                                {(session.openingStock || []).map((item) => (
+                                {filteredOpeningStock.map((item) => (
                                     <View key={item.inventoryId} style={styles.stockCard}>
                                         <Text style={styles.productName}>
                                             {item.productName}
@@ -356,13 +501,16 @@ export default function CounterSession() {
                                         </Text>
                                     </View>
                                 ))}
+                                {session.openingStock?.length > 0 && filteredOpeningStock.length === 0 && (
+                                    <Text style={styles.helper}>No opening stock matches your search.</Text>
+                                )}
 
                                 <Text style={styles.sectionTitle}>Physical Closing Stock</Text>
                                 <Text style={styles.helper}>
                                     Count the actual quantity at the counter before handing over.
                                 </Text>
 
-                                {inventory.map((item) => (
+                                {filteredInventory.map((item) => (
                                     <View key={item.id} style={styles.stockCard}>
                                         <View style={styles.productHeader}>
                                             <View style={styles.productInfo}>
@@ -395,6 +543,9 @@ export default function CounterSession() {
                                         </View>
                                     </View>
                                 ))}
+                                {inventory.length > 0 && filteredInventory.length === 0 && (
+                                    <Text style={styles.helper}>No counter stock matches your search.</Text>
+                                )}
 
                                 <Text style={styles.label}>Handover Remarks</Text>
                                 <TextInput
@@ -431,9 +582,18 @@ export default function CounterSession() {
                                     </Text>
                                 </View>
 
+                                {inventory.length > 0 && (
+                                    <SearchBar
+                                        value={stockSearch}
+                                        onChangeText={setStockSearch}
+                                        placeholder="Search products by name or CSN..."
+                                        style={styles.stockSearch}
+                                    />
+                                )}
+
                                 <Text style={styles.sectionTitle}>Current Counter Stock</Text>
 
-                                {inventory.map((item) => (
+                                {filteredInventory.map((item) => (
                                     <View key={item.id} style={styles.stockCard}>
                                         <Text style={styles.productName}>
                                             {item.productName || "Unnamed Product"}
@@ -444,28 +604,11 @@ export default function CounterSession() {
                                         </Text>
                                     </View>
                                 ))}
-
-                                <TouchableOpacity
-                                    style={[styles.primaryButton, processing && styles.disabled]}
-                                    onPress={handleStartSession}
-                                    disabled={processing || !inventory.length}
-                                >
-                                    {processing ? (
-                                        <ActivityIndicator color="#FFFFFF" />
-                                    ) : (
-                                        <Text style={styles.buttonText}>Start Counter Session</Text>
-                                    )}
-                                </TouchableOpacity>
+                                {inventory.length > 0 && filteredInventory.length === 0 && (
+                                    <Text style={styles.helper}>No counter stock matches your search.</Text>
+                                )}
                             </>
                         )}
-
-                        <TouchableOpacity
-                            style={styles.refreshButton}
-                            onPress={() => loadData()}
-                            disabled={processing}
-                        >
-                            <Text style={styles.refreshText}>Refresh Session</Text>
-                        </TouchableOpacity>
                     </>
                 )}
             </ScrollView>
@@ -476,7 +619,7 @@ export default function CounterSession() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: "#F5F7FB",
+        backgroundColor: "#F4F7FB",
     },
     content: {
         padding: 16,
@@ -487,15 +630,9 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "center",
     },
-    heading: {
-        fontSize: 22,
-        fontWeight: "800",
-        color: "#172033",
-    },
     subtitle: {
         color: "#64748B",
         marginTop: 6,
-        marginBottom: 20,
         lineHeight: 20,
     },
     label: {
@@ -519,8 +656,8 @@ const styles = StyleSheet.create({
         marginBottom: 6,
     },
     selectedSelector: {
-        backgroundColor: "#3156D3",
-        borderColor: "#3156D3",
+        backgroundColor: "#3157D5",
+        borderColor: "#3157D5",
     },
     selectorText: {
         color: "#334155",
@@ -593,6 +730,9 @@ const styles = StyleSheet.create({
         marginTop: 22,
         marginBottom: 10,
     },
+    stockSearch: {
+        marginTop: 16,
+    },
     helper: {
         color: "#64748B",
         marginBottom: 10,
@@ -656,7 +796,7 @@ const styles = StyleSheet.create({
         color: "#172033",
     },
     primaryButton: {
-        backgroundColor: "#3156D3",
+        backgroundColor: "#3157D5",
         padding: 15,
         borderRadius: 10,
         alignItems: "center",
@@ -686,4 +826,198 @@ const styles = StyleSheet.create({
         color: "#3156D3",
         fontWeight: "700",
     },
+    dropdownContainer: {
+        marginTop: 12,
+    },
+
+    dropdown: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: "#FFFFFF",
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        borderRadius: 10,
+        padding: 14,
+    },
+
+    dropdownText: {
+        color: "#172033",
+        fontWeight: "600",
+        fontSize: 14,
+    },
+
+    dropdownArrow: {
+        color: "#64748B",
+        fontSize: 12,
+    },
+
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: "rgba(0,0,0,0.45)",
+        justifyContent: "center",
+        padding: 25,
+    },
+
+    dropdownModal: {
+        backgroundColor: "#FFFFFF",
+        borderRadius: 14,
+        padding: 16,
+    },
+
+    dropdownTitle: {
+        fontSize: 17,
+        fontWeight: "800",
+        color: "#172033",
+        marginBottom: 12,
+    },
+
+    dropdownOption: {
+        padding: 14,
+        borderBottomWidth: 1,
+        borderBottomColor: "#E2E8F0",
+    },
+
+    dropdownOptionSelected: {
+        backgroundColor: "#EFF6FF",
+    },
+
+    dropdownOptionText: {
+        color: "#334155",
+        fontWeight: "600",
+    },
+
+    dropdownOptionSelectedText: {
+        color: "#3157D5",
+        fontWeight: "800",
+    },
+
+    dropdownCancel: {
+        marginTop: 12,
+        padding: 12,
+        alignItems: "center",
+    },
+
+    dropdownCancelText: {
+        color: "#DC2626",
+        fontWeight: "700",
+    },
+
+    refreshButtonTop: {
+        backgroundColor: "#FFFFFF",
+        borderWidth: 1,
+        borderColor: "#3157D5",
+        borderRadius: 10,
+        padding: 12,
+        alignItems: "center",
+        marginTop: 12,
+    },
+
+    sessionActionCard: {
+        backgroundColor: "#FFFFFF",
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: "#BFDBFE",
+        padding: 15,
+        marginTop: 15,
+    },
+
+    sessionActionTitle: {
+        color: "#172033",
+        fontSize: 16,
+        fontWeight: "800",
+    },
+
+
+    topActionRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        marginTop: 16,
+        marginBottom: 5,
+    },
+
+    topStartButton: {
+        flex: 2,
+        backgroundColor: "#3157D5",
+        paddingVertical: 15,
+        paddingHorizontal: 10,
+        borderRadius: 10,
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: 50,
+    },
+
+    topStartButtonText: {
+        color: "#FFFFFF",
+        fontSize: 13,
+        fontWeight: "800",
+        textAlign: "center",
+    },
+
+    topRefreshButton: {
+        flex: 1,
+        backgroundColor: "#FFFFFF",
+        borderWidth: 1,
+        borderColor: "#3157D5",
+        paddingVertical: 15,
+        paddingHorizontal: 10,
+        borderRadius: 10,
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: 50,
+    },
+
+    topRefreshButtonText: {
+        color: "#3157D5",
+        fontSize: 13,
+        fontWeight: "800",
+    },
+
+    selectionActionRow: {
+        flexDirection: "row",
+        alignItems: "flex-end",
+        gap: 10,
+        marginTop: 16,
+        marginBottom: 5,
+    },
+
+    selectionDropdown: {
+        flex: 1,
+        minWidth: 0,
+    },
+
+    selectionActionRow: {
+        flexDirection: "row",
+        alignItems: "flex-end",
+        width: "100%",
+        gap: 10,
+        marginTop: 5,
+        marginBottom: 5,
+    },
+
+    selectionDropdown: {
+        flex: 1,
+        minWidth: 0,
+    },
+
+    dropdownContainer: {
+        flex: 1,
+        marginTop: 12,
+    },
+
+    dropdown: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: "#FFFFFF",
+        borderWidth: 1,
+        borderColor: "#CBD5E1",
+        borderRadius: 10,
+        paddingVertical: 13,
+        paddingHorizontal: 10,
+        width: "100%",
+    },
+
+
 });

@@ -14,7 +14,6 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -22,6 +21,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
 import { getMyStockMovements } from "../services/stockMovementService";
+import SearchBar from "../components/SearchBar";
 
 // ==========================================
 // MOVEMENT CONFIGURATION
@@ -261,8 +261,10 @@ const StockMovementsHeader = ({ onBack }) => (
     </TouchableOpacity>
 
     <View style={styles.headerText}>
-      <Text style={styles.headerTitle}>Stock Movement History</Text>
-      <Text style={styles.headerSubtitle}>
+      <Text style={styles.headerTitle} numberOfLines={1}>
+        Stock Movement History
+      </Text>
+      <Text style={styles.headerSubtitle} numberOfLines={1}>
         Track stock changes at your counter
       </Text>
     </View>
@@ -335,15 +337,21 @@ export default function StockMovementHistory() {
     return movements.filter((movement) => {
       const matchesSearch =
         !searchText ||
-        String(movement.productName || "")
-          .toLowerCase()
-          .includes(searchText) ||
-        String(movement.csnNumber || "")
-          .toLowerCase()
-          .includes(searchText) ||
-        String(movement.requestId || "")
-          .toLowerCase()
-          .includes(searchText);
+        [
+          movement.productName,
+          movement.csnNumber,
+          movement.productId,
+          movement.requestId,
+          movement.id,
+          movement.sessionId,
+          movement.movementType,
+          getMovementConfig(movement.movementType).label,
+          movement.floorName,
+          movement.counterName,
+          movement.remarks,
+        ].some((value) =>
+          String(value || "").toLowerCase().includes(searchText)
+        );
 
       const matchesFilter =
         filter === "ALL" ||
@@ -465,22 +473,12 @@ export default function StockMovementHistory() {
 
       {/* SEARCH */}
 
-      <View style={styles.searchContainer}>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search product, CSN or order ID..."
-          placeholderTextColor="#94A3B8"
-          value={search}
-          onChangeText={setSearch}
-          autoCapitalize="none"
-        />
-
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch("")}>
-            <Text style={styles.clearButton}>✕</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      <SearchBar
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search product, CSN, request, or location..."
+        style={styles.searchBar}
+      />
 
       {/* FILTERS */}
 
@@ -587,7 +585,7 @@ export default function StockMovementHistory() {
             </Text>
 
             <Text style={styles.emptySubtitle}>
-              {search || filter !== "ALL"
+              {movements.length > 0 && (search.trim() || filter !== "ALL")
                 ? "Try changing your search or filter."
                 : "Stock movement records will appear here when stock changes are recorded."}
             </Text>
@@ -666,6 +664,8 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1,
     marginLeft: 8,
+    marginRight: 8,
+    minWidth: 0,
   },
 
   headerTitle: {
@@ -716,32 +716,13 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
-  searchContainer: {
+  searchBar: {
     marginHorizontal: 16,
-    height: 46,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-
-  searchInput: {
-    flex: 1,
-    fontSize: 12,
-    color: "#0F172A",
-  },
-
-  clearButton: {
-    color: "#64748B",
-    fontSize: 16,
-    padding: 5,
   },
 
   filterContainer: {
     flexDirection: "row",
+    flexWrap: "wrap",
     paddingHorizontal: 12,
     marginTop: 13,
     marginBottom: 8,
@@ -755,6 +736,7 @@ const styles = StyleSheet.create({
     borderColor: "#E2E8F0",
     borderRadius: 20,
     marginHorizontal: 3,
+    marginVertical: 3,
   },
 
   activeFilter: {

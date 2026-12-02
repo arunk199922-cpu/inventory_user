@@ -27,6 +27,7 @@ import {
 } from "../services/productStockService";
 
 import Header from "../header/header";
+import SearchBar from "../components/SearchBar";
 
 // ==========================================
 // PRODUCT CARD
@@ -401,10 +402,14 @@ export default function ProductStock() {
       const csn = String(
         product.csnNumber || ""
       ).toLowerCase();
+      const productId = String(
+        product.productId || product.id || ""
+      ).toLowerCase();
 
       return (
         name.includes(searchText) ||
-        csn.includes(searchText)
+        csn.includes(searchText) ||
+        productId.includes(searchText)
       );
     });
   }, [products, search]);
@@ -477,10 +482,6 @@ export default function ProductStock() {
       <Header title="Products" />
 
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>
-          Product Stock
-        </Text>
-
         <Text style={styles.headerSubtitle}>
           Manage available stock and record daily sales
         </Text>
@@ -544,24 +545,12 @@ export default function ProductStock() {
 
       {/* SEARCH */}
 
-      <View style={styles.searchContainer}>
-        <Text style={styles.searchIcon}>⌕</Text>
-
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search product name or CSN..."
-          placeholderTextColor="#94A3B8"
-          value={search}
-          onChangeText={setSearch}
-          autoCapitalize="none"
-        />
-
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch("")}>
-            <Text style={styles.clearText}>✕</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      <SearchBar
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search product name or CSN..."
+        style={styles.searchBar}
+      />
 
       {/* SUMMARY */}
 
@@ -639,11 +628,13 @@ export default function ProductStock() {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyTitle}>
-              {search ? "No Products Found" : "No Counter Stock"}
+              {search.trim() && products.length > 0
+                ? "No Products Found"
+                : "No Counter Stock"}
             </Text>
 
             <Text style={styles.emptySubtitle}>
-              {search
+              {search.trim() && products.length > 0
                 ? "Try another product name or CSN number."
                 : "No inventory has been assigned to your counter yet."}
             </Text>
@@ -704,64 +695,33 @@ const styles = StyleSheet.create({
 
   header: {
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 15,
-  },
-
-  headerTitle: {
-    fontSize: 25,
-    fontWeight: "700",
-    color: "#0F172A",
+    paddingTop: 12,
+    paddingBottom: 12,
   },
 
   headerSubtitle: {
     color: "#64748B",
     fontSize: 13,
-    marginTop: 5,
+    lineHeight: 19,
   },
 
-  searchContainer: {
+  searchBar: {
     marginHorizontal: 16,
-    paddingHorizontal: 13,
-    height: 48,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  searchIcon: {
-    fontSize: 24,
-    color: "#64748B",
-    marginRight: 8,
-  },
-
-  searchInput: {
-    flex: 1,
-    color: "#0F172A",
-    fontSize: 13,
-  },
-
-  clearText: {
-    color: "#64748B",
-    padding: 5,
-    fontSize: 16,
   },
 
   summaryRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     paddingHorizontal: 12,
     marginTop: 15,
   },
 
   summaryCard: {
-    flex: 1,
-    marginHorizontal: 4,
+    width: "47.5%",
+    margin: "1.25%",
     padding: 11,
     backgroundColor: "#FFFFFF",
-    borderRadius: 10,
+    borderRadius: 13,
     borderWidth: 1,
     borderColor: "#E2E8F0",
   },
