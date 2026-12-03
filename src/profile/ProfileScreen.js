@@ -24,12 +24,12 @@ const PROFILE_LINKS = [
     icon: "grid-outline",
     route: "/dash-board",
   },
-  {
-    title: "Help & Support",
-    subtitle: "Get help using the sales portal",
-    icon: "help-circle-outline",
-    route: "/help",
-  },
+  // {
+  //   title: "Help & Support",
+  //   subtitle: "Get help using the sales portal",
+  //   icon: "help-circle-outline",
+  //   route: "/help",
+  // },
 ];
 
 export default function ProfileScreen() {
@@ -60,24 +60,13 @@ export default function ProfileScreen() {
     };
   }, []);
 
-  const handleRetry = () => {
-    setLoading(true);
-    setError("");
-
-    getSalesUserProfile()
-      .then(setProfile)
-      .catch((loadError) => {
-        console.error("Profile loading error:", loadError);
-        setError(loadError.message || "Unable to load your profile.");
-      })
-      .finally(() => setLoading(false));
-  };
-
-  const assignedLocations = profile?.assignedLocations || [];
-  const counterCount = assignedLocations.reduce(
-    (total, location) => total + (location.counters?.length || 0),
-    0
-  );
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ActivityIndicator />
+      </SafeAreaView>
+    );
+  }
   const name =
     profile?.name || auth.currentUser?.displayName || "Sales user";
   const email = profile?.email || auth.currentUser?.email || "No email available";

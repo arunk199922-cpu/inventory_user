@@ -1,37 +1,10 @@
-
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  RefreshControl,
-  SafeAreaView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-
-import {
-  getSalesUserProfile,
-  getMyCounterProducts,
-  recordCounterSale,
-  getTodayReceivedQuantity,
-} from "../services/productStockService";
-
+import React, { useCallback,useEffect,useMemo,useState } from "react";
+import { ActivityIndicator,Alert,FlatList,Modal,RefreshControl,SafeAreaView,
+  ScrollView,StyleSheet,Text,TextInput,TouchableOpacity,View} from "react-native";
+import { getSalesUserProfile,getMyCounterProducts,recordCounterSale,
+  getTodayReceivedQuantity } from "../services/productStockService";
 import Header from "../header/header";
 import SearchBar from "../components/SearchBar";
-
-// ==========================================
-// PRODUCT CARD
-// ==========================================
 
 const ProductCard = ({ product, onRecordSale }) => {
   const [expanded, setExpanded] = useState(false);
@@ -214,10 +187,6 @@ const ProductCard = ({ product, onRecordSale }) => {
   );
 };
 
-// ==========================================
-// MAIN PRODUCT STOCK SCREEN
-// ==========================================
-
 export default function ProductStock() {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
@@ -228,6 +197,7 @@ export default function ProductStock() {
   const [user, setUser] = useState(null);
   const [selectedFloorId, setSelectedFloorId] = useState(null);
   const [selectedCounterId, setSelectedCounterId] = useState(null);
+  const [dropdownType, setDropdownType] = useState(null);
 
   // ==========================================
   // LOAD PRODUCTS
@@ -487,60 +457,65 @@ export default function ProductStock() {
         </Text>
       </View>
 
-      {/* FLOOR SELECTION */}
+      {/* FLOOR AND COUNTER SELECTION */}
 
       <View style={styles.locationCard}>
-        <Text style={styles.locationTitle}>Select Floor</Text>
+        <View style={styles.dropdownRow}>
+          <View style={styles.dropdownColumn}>
+            <Text style={styles.selectorLabel}>Floor</Text>
 
-        <View style={styles.locationOptions}>
-          {assignedLocations.map((location) => (
             <TouchableOpacity
-              key={location.floorId}
-              style={[
-                styles.locationOption,
-                selectedFloorId === location.floorId &&
-                styles.locationOptionActive,
-              ]}
-              onPress={() => handleFloorChange(location.floorId)}
+              activeOpacity={0.8}
+              style={styles.dropdownButton}
+              disabled={!assignedLocations.length}
+              onPress={() => setDropdownType("floor")}
             >
               <Text
+                numberOfLines={1}
                 style={[
-                  styles.locationOptionText,
-                  selectedFloorId === location.floorId &&
-                  styles.locationOptionTextActive,
+                  styles.dropdownValue,
+                  !selectedLocation && styles.dropdownPlaceholder,
                 ]}
               >
-                {location.floorName}
+                {selectedLocation?.floorName || "Select floor"}
               </Text>
+              <Text style={styles.dropdownArrow}>⌄</Text>
             </TouchableOpacity>
-          ))}
-        </View>
+          </View>
 
-        <Text style={styles.locationTitle}>Select Counter</Text>
+          <View style={styles.dropdownColumn}>
+            <Text style={styles.selectorLabel}>Counter</Text>
 
-        <View style={styles.locationOptions}>
-          {availableCounters.map((counter) => (
             <TouchableOpacity
-              key={counter.id}
+              activeOpacity={0.8}
               style={[
-                styles.locationOption,
-                selectedCounterId === counter.id &&
-                styles.locationOptionActive,
+                styles.dropdownButton,
+                !availableCounters.length && styles.dropdownDisabled,
               ]}
-              onPress={() => handleCounterChange(counter.id)}
+              disabled={!availableCounters.length}
+              onPress={() => setDropdownType("counter")}
             >
               <Text
+                numberOfLines={1}
                 style={[
-                  styles.locationOptionText,
-                  selectedCounterId === counter.id &&
-                  styles.locationOptionTextActive,
+                  styles.dropdownValue,
+                  !selectedCounterId && styles.dropdownPlaceholder,
                 ]}
               >
-                {counter.name || "Counter"}
+                {availableCounters.find(
+                  (counter) => counter.id === selectedCounterId
+                )?.name || "Select counter"}
               </Text>
+              <Text style={styles.dropdownArrow}>⌄</Text>
             </TouchableOpacity>
-          ))}
+          </View>
         </View>
+
+        {!selectedCounterId && (
+          <Text style={styles.noLocationText}>
+            No counter is assigned to this floor.
+          </Text>
+        )}
       </View>
 
       {/* SEARCH */}
@@ -641,13 +616,98 @@ export default function ProductStock() {
           </View>
         }
       />
+
+      <Modal
+        visible={dropdownType !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDropdownType(null)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          style={styles.modalOverlay}
+          onPress={() => setDropdownType(null)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={styles.dropdownModal}
+            onPress={() => {}}
+          >
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>
+                  {dropdownType === "floor" ? "Select Floor" : "Select Counter"}
+                </Text>
+                <Text style={styles.modalSubtitle}>
+                  Choose your assigned location
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.modalCloseButton}
+                onPress={() => setDropdownType(null)}
+              >
+                <Text style={styles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.dropdownOptions}
+              keyboardShouldPersistTaps="handled"
+            >
+              {(dropdownType === "floor"
+                ? assignedLocations
+                : availableCounters
+              ).map((item) => {
+                const itemId =
+                  dropdownType === "floor" ? item.floorId : item.id;
+                const itemName =
+                  dropdownType === "floor" ? item.floorName : item.name;
+                const isSelected =
+                  dropdownType === "floor"
+                    ? selectedFloorId === itemId
+                    : selectedCounterId === itemId;
+
+                return (
+                  <TouchableOpacity
+                    key={itemId}
+                    activeOpacity={0.75}
+                    style={[
+                      styles.dropdownOption,
+                      isSelected && styles.dropdownOptionSelected,
+                    ]}
+                    onPress={() => {
+                      const selectionType = dropdownType;
+                      setDropdownType(null);
+
+                      if (selectionType === "floor") {
+                        handleFloorChange(itemId);
+                      } else {
+                        handleCounterChange(itemId);
+                      }
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.dropdownOptionText,
+                        isSelected && styles.dropdownOptionTextSelected,
+                      ]}
+                    >
+                      {itemName || "Unnamed"}
+                    </Text>
+                    {isSelected && (
+                      <Text style={styles.selectedCheck}>✓</Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
-
-// ==========================================
-// STYLES
-// ==========================================
 
 const styles = StyleSheet.create({
   container: {
@@ -953,43 +1013,147 @@ const styles = StyleSheet.create({
     borderColor: "#E2E8F0",
   },
 
-  locationTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#334155",
-    marginBottom: 9,
-    marginTop: 4,
+  dropdownRow: {
+    flexDirection: "row",
+    gap: 12,
   },
 
-  locationOptions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
+  dropdownColumn: {
+    flex: 1,
+  },
+
+  selectorLabel: {
+    color: "#64748B",
+    fontSize: 12,
+    fontWeight: "700",
     marginBottom: 8,
   },
 
-  locationOption: {
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 8,
+  dropdownButton: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 10,
     backgroundColor: "#F8FAFC",
+    paddingHorizontal: 12,
+  },
+
+  dropdownValue: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#253047",
+    marginRight: 6,
+  },
+
+  dropdownPlaceholder: {
+    color: "#94A3B8",
+    fontWeight: "500",
+  },
+
+  dropdownArrow: {
+    fontSize: 20,
+    color: "#64748B",
+    marginTop: -4,
+  },
+
+  dropdownDisabled: {
+    opacity: 0.5,
+  },
+
+  noLocationText: {
+    color: "#B45309",
+    fontSize: 12,
+    marginTop: 10,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    justifyContent: "center",
+    padding: 22,
+  },
+
+  dropdownModal: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 18,
+    maxHeight: "75%",
+  },
+
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 16,
+  },
+
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#172033",
+  },
+
+  modalSubtitle: {
+    fontSize: 12,
+    color: "#8792A5",
+    marginTop: 4,
+  },
+
+  modalCloseButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  modalCloseText: {
+    fontSize: 16,
+    color: "#64748B",
+  },
+
+  dropdownOptions: {
+    maxHeight: 400,
+  },
+
+  dropdownOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 15,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: "#E2E8F0",
+    marginBottom: 8,
+    backgroundColor: "#FFFFFF",
   },
 
-  locationOptionActive: {
-    backgroundColor: "#2563EB",
-    borderColor: "#2563EB",
+  dropdownOptionSelected: {
+    backgroundColor: "#EFF6FF",
+    borderColor: "#BFDBFE",
   },
 
-  locationOptionText: {
-    color: "#64748B",
-    fontSize: 12,
+  dropdownOptionText: {
+    fontSize: 14,
     fontWeight: "600",
+    color: "#475569",
   },
 
-  locationOptionTextActive: {
-    color: "#FFFFFF",
+  dropdownOptionTextSelected: {
+    color: "#1D4ED8",
+    fontWeight: "800",
+  },
+
+  selectedCheck: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: "#2563EB",
   },
 
 });

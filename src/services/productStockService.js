@@ -78,10 +78,7 @@ export const getSalesUserProfile = async () => {
   }
 
   const assignedLocations = getAssignedLocations(user);
-
-  if (!assignedLocations.length) {
-    throw new Error("No floor or counter has been assigned to you.");
-  }
+  console.log("Assigned Locations:", assignedLocations);
 
   return {
     uid: currentUser.uid,

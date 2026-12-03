@@ -143,7 +143,7 @@ const Signup = () => {
         'Registration Successful',
         'Your account has been created successfully!'
       );
-      router.replace('/login')
+      router.replace('/home')
 
       setName('');
       setEmail('');

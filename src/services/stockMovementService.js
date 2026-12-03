@@ -35,27 +35,39 @@ export const getMyStockMovements = async () => {
     throw new Error("You do not have access to stock movements.");
   }
 
-  if (!user.counterId) {
-    throw new Error("Your counter has not been assigned.");
-  }
+  const assignedCounterIds = Array.isArray(user.assignedCounterIds)
+    ? [...new Set(
+        user.assignedCounterIds.filter(
+          (counterId) =>
+            typeof counterId === "string" && counterId.trim()
+        )
+      )]
+    : [];
 
-  // Query movements for this counter only.
-  // These filters also satisfy the Firestore read rules.
+  if (!assignedCounterIds.length) {
+    throw new Error("No counters have been assigned to your account.");
+  }
 
   const movementsRef = collection(db, "stockMovements");
 
-  const movementsQuery = query(
-    movementsRef,
-    where("locationType", "==", "counter"),
-    where("counterId", "==", user.counterId)
+  const snapshots = await Promise.all(
+    assignedCounterIds.map((counterId) =>
+      getDocs(
+        query(
+          movementsRef,
+          where("locationType", "==", "counter"),
+          where("counterId", "==", counterId)
+        )
+      )
+    )
   );
 
-  const snapshot = await getDocs(movementsQuery);
-
-  const movements = snapshot.docs.map((item) => ({
-    id: item.id,
-    ...item.data(),
-  }));
+  const movements = snapshots.flatMap((snapshot) =>
+    snapshot.docs.map((item) => ({
+      id: item.id,
+      ...item.data(),
+    }))
+  );
 
   // Sort newest first.
   movements.sort((a, b) => {

@@ -1,5 +1,5 @@
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
     ActivityIndicator,
@@ -8,115 +8,104 @@ import {
     ScrollView,
     StyleSheet,
     Text,
-    TextInput,
     TouchableOpacity,
     View,
     Modal,
 } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import {
     getSalesUserProfile,
-    getSalesProducts,
-    createStockRequest,
     getMyStockRequests,
 } from "../services/stockRequestService";
 import Header from "../header/header";
 import SearchBar from "../components/SearchBar";
 
 export default function RequestProducts() {
+    const router = useRouter();
     const [user, setUser] = useState(null);
-    const [products, setProducts] = useState([]);
     const [requests, setRequests] = useState([]);
 
-    const [quantities, setQuantities] = useState({});
-    const [remarks, setRemarks] = useState("");
-
     const [loading, setLoading] = useState(true);
-    const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
     const [selectedFloorId, setSelectedFloorId] = useState("");
     const [selectedCounterId, setSelectedCounterId] = useState("");
-    const [searchQuery, setSearchQuery] = useState("");
     const [requestSearch, setRequestSearch] = useState("");
     const [dropdownType, setDropdownType] = useState(null);
-
-
-    useEffect(() => {
-        loadData();
-    }, []);
-
-    const loadData = async () => {
-        try {
-            setLoading(true);
-            setError("");
-
-            const [userData, requestData] = await Promise.all([
-                getSalesUserProfile(),
-                getMyStockRequests(),
-            ]);
-
-            setUser(userData);
-            setRequests(requestData);
-
-            const firstLocation = userData.assignedLocations.find(
-                (location) => location.counters?.length > 0
-            );
-
-            if (!firstLocation) {
-                throw new Error("No counters are assigned to your account.");
-            }
-
-            setSelectedFloorId(firstLocation.floorId);
-            setSelectedCounterId(firstLocation.counters[0].id);
-        } catch (error) {
-            console.error("SALES PORTAL ERROR:", error);
-            setError(error.message || "Failed to load sales portal.");
-        } finally {
-            setLoading(false);
-        }
-    };
+    const [reloadKey, setReloadKey] = useState(0);
 
     useEffect(() => {
         let isActive = true;
 
-        const loadProducts = async () => {
-            if (!selectedFloorId || !selectedCounterId) {
-                setProducts([]);
-                return;
-            }
-
-            try {
-                setLoading(true);
-                setError("");
-
-                const productData = await getSalesProducts(
-                    selectedFloorId,
-                    selectedCounterId
+        getSalesUserProfile()
+            .then((userData) => {
+                const firstLocation = userData.assignedLocations.find(
+                    (location) => location.counters?.length > 0
                 );
 
-                if (isActive) {
-                    setProducts(productData);
+                if (!firstLocation) {
+                    throw new Error("No counters are assigned to your account.");
                 }
-            } catch (error) {
-                console.error("Selected counter products error:", error);
 
+                if (!isActive) return;
+
+                setUser(userData);
+                setSelectedFloorId(firstLocation.floorId);
+                setSelectedCounterId(firstLocation.counters[0].id);
+                setError("");
+            })
+            .catch((loadError) => {
+                console.error("SALES PORTAL ERROR:", loadError);
                 if (isActive) {
-                    setError(error.message || "Failed to load counter products.");
-                    setProducts([]);
+                    setError(
+                        loadError.message || "Failed to load sales portal."
+                    );
                 }
-            } finally {
+            })
+            .finally(() => {
                 if (isActive) {
                     setLoading(false);
                 }
-            }
-        };
-
-        loadProducts();
+            });
 
         return () => {
             isActive = false;
         };
-    }, [selectedFloorId, selectedCounterId]);
+    }, [reloadKey]);
+
+    const handleRetry = () => {
+        setLoading(true);
+        setError("");
+        setReloadKey((key) => key + 1);
+    };
+
+    useFocusEffect(
+        useCallback(() => {
+            let isFocused = true;
+
+            const refreshRequests = async () => {
+                try {
+                    const requestData = await getMyStockRequests();
+                    if (isFocused) {
+                        setRequests(requestData);
+                    }
+                } catch (error) {
+                    if (isFocused) {
+                        Alert.alert(
+                            "Unable to load requests",
+                            error.message || "Please try again."
+                        );
+                    }
+                }
+            };
+
+            refreshRequests();
+
+            return () => {
+                isFocused = false;
+            };
+        }, [])
+    );
 
     const assignedLocations = user?.assignedLocations || [];
 
@@ -126,22 +115,43 @@ export default function RequestProducts() {
 
     const availableCounters = selectedLocation?.counters || [];
 
+    const handleFloorSelect = (floorId) => {
+        const location = assignedLocations.find(
+            (item) => item.floorId === floorId
+        );
+        const firstCounterId = location?.counters?.[0]?.id || "";
 
-    const filteredProducts = useMemo(() => {
-        const search = searchQuery.trim().toLowerCase();
+        setSelectedFloorId(floorId);
+        setSelectedCounterId(firstCounterId);
+    };
 
-        if (!search) return products;
+    const handleCounterSelect = (counterId) => {
+        setSelectedCounterId(counterId);
+    };
 
-        return products.filter((product) => {
-            const productName = product.productName?.toLowerCase() || "";
-            const csnNumber = product.csnNumber?.toString().toLowerCase() || "";
-
-            return (
-                productName.includes(search) ||
-                csnNumber.includes(search)
+    const openAvailableProducts = () => {
+        if (!selectedFloorId || !selectedCounterId) {
+            Alert.alert(
+                "Select Location",
+                "Please select a floor and counter first."
             );
+            return;
+        }
+
+        const selectedCounter = availableCounters.find(
+            (counter) => counter.id === selectedCounterId
+        );
+
+        router.push({
+            pathname: "/available-products",
+            params: {
+                floorId: selectedFloorId,
+                counterId: selectedCounterId,
+                floorName: selectedLocation?.floorName || "Floor",
+                counterName: selectedCounter?.name || "Counter",
+            },
         });
-    }, [products, searchQuery]);
+    };
 
     const filteredRequests = useMemo(() => {
         const search = requestSearch.trim().toLowerCase();
@@ -166,101 +176,6 @@ export default function RequestProducts() {
             return matchesRequest || matchesProduct;
         });
     }, [requests, requestSearch]);
-
-    const handleFloorSelect = (floorId) => {
-        const location = assignedLocations.find(
-            (item) => item.floorId === floorId
-        );
-        const firstCounterId = location?.counters?.[0]?.id || "";
-
-        setSelectedFloorId(floorId);
-        setSelectedCounterId(firstCounterId);
-        setProducts([]);
-        setQuantities({});
-        setSearchQuery("");
-    };
-
-    const handleCounterSelect = (counterId) => {
-        setSelectedCounterId(counterId);
-        setProducts([]);
-        setQuantities({});
-        setSearchQuery("");
-    };
-
-    const selectedItems = useMemo(() => {
-        return products
-            .filter((product) => {
-                const quantity = Number(quantities[product.id] || 0);
-                return quantity > 0;
-            })
-            .map((product) => ({
-                productId: product.id,
-                productName: product.productName,
-                requestedQuantity: Number(quantities[product.id]),
-            }));
-    }, [products, quantities]);
-
-    const handleQuantityChange = (productId, value) => {
-        // Allow only non-negative decimal quantities.
-        if (value !== "" && !/^\d*\.?\d*$/.test(value)) {
-            return;
-        }
-
-        setQuantities((previous) => ({
-            ...previous,
-            [productId]: value,
-        }));
-    };
-
-    const handleSubmit = async () => {
-
-        if (!selectedFloorId || !selectedCounterId) {
-            Alert.alert(
-                "Select Location",
-                "Please select a floor and counter before requesting stock."
-            );
-            return;
-        }
-
-        if (selectedItems.length === 0) {
-            Alert.alert(
-                "No products selected",
-                "Enter a quantity for at least one product."
-            );
-            return;
-        }
-
-        try {
-            setSubmitting(true);
-
-            const requestId = await createStockRequest({
-                items: selectedItems,
-                remarks,
-                floorId: selectedFloorId,
-                counterId: selectedCounterId,
-            });
-
-            setQuantities({});
-            setRemarks("");
-
-            const updatedRequests = await getMyStockRequests();
-            setRequests(updatedRequests);
-
-            Alert.alert(
-                "Request submitted",
-                `Your stock request was submitted successfully.\nRequest ID: ${requestId}`
-            );
-        } catch (err) {
-            console.error("Stock request error:", err);
-
-            Alert.alert(
-                "Request failed",
-                err.message || "Unable to submit stock request."
-            );
-        } finally {
-            setSubmitting(false);
-        }
-    };
 
     const getStatusStyle = (status) => {
         switch (status) {
@@ -298,7 +213,7 @@ export default function RequestProducts() {
 
                 <TouchableOpacity
                     style={styles.primaryButton}
-                    onPress={loadData}
+                    onPress={handleRetry}
                 >
                     <Text style={styles.primaryButtonText}>Retry</Text>
                 </TouchableOpacity>
@@ -394,153 +309,25 @@ export default function RequestProducts() {
                     ) : null}
                 </View>
 
-                {/* Product List */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>
-                        Available Products ({filteredProducts.length})
+                    <Text style={styles.sectionTitle}>Create Stock Request</Text>
+                    <Text style={styles.emptyText}>
+                        Browse products and enter requested quantities on the next screen.
                     </Text>
-
-                    {!selectedFloorId || !selectedCounterId ? (
-                        <Text style={styles.emptyText}>
-                            Please select a floor and counter to view products.
-                        </Text>
-                    ) : products.length === 0 ? (
-                        <Text style={styles.emptyText}>
-                            No active products available.
-                        </Text>
-                    ) : (
-                        <>
-                            {/* Search Bar */}
-                            <SearchBar
-                                value={searchQuery}
-                                onChangeText={setSearchQuery}
-                                placeholder="Search product name or CSN..."
-                                style={styles.searchBar}
-                            />
-
-                            {filteredProducts.length === 0 ? (
-                                <Text style={styles.emptyText}>
-                                    No products found matching {searchQuery}.
-                                </Text>
-                            ) : (
-                                filteredProducts.map((product) => (
-                                    <View
-                                        key={product.id}
-                                        style={styles.productCard}
-                                    >
-                                        <View style={styles.productInfo}>
-                                            <Text style={styles.productName}>
-                                                {product.productName}
-                                            </Text>
-
-                                            <Text style={styles.productMeta}>
-                                                CSN: {product.csnNumber}
-                                            </Text>
-
-                                            <Text style={styles.productMeta}>
-                                                Price: ₹
-                                                {Number(product.price || 0).toFixed(2)}
-                                            </Text>
-
-                                            <Text style={styles.stockText}>
-                                                Counter Stock: {product.counterStock}{" "}
-                                                {product.unit}
-                                            </Text>
-                                        </View>
-
-                                        <View style={styles.quantityContainer}>
-                                            <Text style={styles.quantityLabel}>
-                                                Request Qty
-                                            </Text>
-
-                                            <TextInput
-                                                style={styles.quantityInput}
-                                                value={quantities[product.id] || ""}
-                                                onChangeText={(value) =>
-                                                    handleQuantityChange(product.id, value)
-                                                }
-                                                placeholder="0"
-                                                keyboardType="decimal-pad"
-                                            />
-                                        </View>
-                                    </View>
-                                ))
-                            )}
-                        </>
-                    )}
                 </View>
 
-                {/* Remarks */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>
-                        Remarks
-                    </Text>
-
-                    <TextInput
-                        style={styles.remarksInput}
-                        value={remarks}
-                        onChangeText={setRemarks}
-                        placeholder="Enter request reason or additional details"
-                        multiline
-                        numberOfLines={4}
-                        textAlignVertical="top"
-                    />
-                </View>
-
-                {/* Selected Products */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>
-                        Request Summary ({selectedItems.length} products)
-                    </Text>
-
-                    {selectedItems.length === 0 ? (
-                        <Text style={styles.emptyText}>
-                            No products selected yet.
-                        </Text>
-                    ) : (
-                        selectedItems.map((item) => {
-                            const product = products.find(
-                                (p) => p.id === item.productId
-                            );
-
-                            return (
-                                <View
-                                    key={item.productId}
-                                    style={styles.summaryRow}
-                                >
-                                    <Text style={styles.summaryName}>
-                                        {item.productName}
-                                    </Text>
-
-                                    <Text style={styles.summaryQuantity}>
-                                        {item.requestedQuantity} {product?.unit}
-                                    </Text>
-                                </View>
-                            );
-                        })
-                    )}
-                </View>
-
-                {/* Submit */}
                 <TouchableOpacity
                     style={[
                         styles.primaryButton,
-                        submitting && styles.disabledButton,
+                        (!selectedFloorId || !selectedCounterId) &&
+                        styles.disabledButton,
                     ]}
-                    onPress={handleSubmit}
-                    disabled={
-                        submitting ||
-                        !selectedFloorId ||
-                        !selectedCounterId
-                    }
+                    onPress={openAvailableProducts}
+                    disabled={!selectedFloorId || !selectedCounterId}
                 >
-                    {submitting ? (
-                        <ActivityIndicator color="#ffffff" />
-                    ) : (
-                        <Text style={styles.primaryButtonText}>
-                            Submit Stock Request
-                        </Text>
-                    )}
+                    <Text style={styles.primaryButtonText}>
+                        View Available Products
+                    </Text>
                 </TouchableOpacity>
 
                 {/* Previous Requests */}
@@ -778,97 +565,6 @@ const styles = StyleSheet.create({
         fontWeight: "700",
         color: "#202938",
         marginBottom: 14,
-    },
-
-    productCard: {
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-        backgroundColor: "#ffffff",
-        padding: 15,
-        borderRadius: 10,
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: "#e8ebf0",
-        gap: 10,
-    },
-
-    productInfo: {
-        flex: 1,
-    },
-
-    productName: {
-        fontSize: 15,
-        fontWeight: "700",
-        color: "#202938",
-        marginBottom: 5,
-    },
-
-    productMeta: {
-        fontSize: 12,
-        color: "#7b8494",
-        marginBottom: 4,
-    },
-
-    stockText: {
-        fontSize: 13,
-        color: "#15803d",
-        fontWeight: "600",
-        marginTop: 5,
-    },
-
-    quantityContainer: {
-        width: 100,
-    },
-
-    quantityLabel: {
-        fontSize: 11,
-        color: "#64748b",
-        marginBottom: 6,
-    },
-
-    quantityInput: {
-        height: 42,
-        borderWidth: 1,
-        borderColor: "#dce1e9",
-        borderRadius: 7,
-        paddingHorizontal: 10,
-        fontSize: 15,
-        color: "#202938",
-        backgroundColor: "#ffffff",
-    },
-
-    remarksInput: {
-        backgroundColor: "#ffffff",
-        borderWidth: 1,
-        borderColor: "#dce1e9",
-        borderRadius: 8,
-        padding: 12,
-        minHeight: 95,
-        fontSize: 14,
-        color: "#202938",
-    },
-
-    summaryRow: {
-        flexDirection: "row",
-        justifyContent: "space-between",
-        paddingVertical: 11,
-        paddingHorizontal: 12,
-        backgroundColor: "#ffffff",
-        borderRadius: 7,
-        marginBottom: 7,
-    },
-
-    summaryName: {
-        color: "#394354",
-        fontSize: 14,
-        flex: 1,
-    },
-
-    summaryQuantity: {
-        color: "#3156d3",
-        fontWeight: "700",
-        marginLeft: 10,
     },
 
     primaryButton: {

@@ -22,6 +22,7 @@ import { useRouter } from "expo-router";
 
 import { getMyStockMovements } from "../services/stockMovementService";
 import SearchBar from "../components/SearchBar";
+import Header from "../header/header";
 
 // ==========================================
 // MOVEMENT CONFIGURATION
@@ -265,7 +266,7 @@ const StockMovementsHeader = ({ onBack }) => (
         Stock Movement History
       </Text>
       <Text style={styles.headerSubtitle} numberOfLines={1}>
-        Track stock changes at your counter
+        Track stock changes across your assigned counters
       </Text>
     </View>
   </View>
@@ -382,11 +383,7 @@ export default function StockMovementHistory() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar
-          backgroundColor="#1E40AF"
-          barStyle="light-content"
-        />
-        <StockMovementsHeader onBack={handleBack} />
+        <Header title="Stock Movement History" showBack={true} />
         <View style={styles.centerContent}>
           <ActivityIndicator size="large" color="#2563EB" />
           <Text style={styles.loadingText}>
@@ -404,11 +401,8 @@ export default function StockMovementHistory() {
   if (error) {
     return (
       <SafeAreaView style={styles.container}>
-        <StatusBar
-          backgroundColor="#1E40AF"
-          barStyle="light-content"
-        />
-        <StockMovementsHeader onBack={handleBack} />
+        <Header title="Stock Movement History" showBack={true}/>
+        {/* <StockMovementsHeader onBack={handleBack} /> */}
         <View style={styles.centerContent}>
           <Text style={styles.errorTitle}>
             Unable to Load History
@@ -431,12 +425,7 @@ export default function StockMovementHistory() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar
-        backgroundColor="#1E40AF"
-        barStyle="light-content"
-      />
-      <StockMovementsHeader onBack={handleBack} />
-
+      <Header title="Stock Movement History" showBack={true}/>
       {/* SUMMARY */}
 
       <View style={styles.summaryRow}>
@@ -604,7 +593,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#F8FAFC",
-    marginTop: StatusBar.currentHeight || 0,
   },
 
   centerContent: {
