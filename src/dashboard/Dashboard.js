@@ -15,6 +15,10 @@ import { useRouter } from "expo-router";
 import { colors } from "../colour/colours";
 import Header from "../header/header";
 import { getSalesDashboardData } from "../services/dashboardService";
+import {
+  getAssignedTowers,
+  getTowerKey,
+} from "../services/locationService";
 
 const formatNumber = (value) => Number(value || 0).toLocaleString("en-IN");
 
@@ -42,6 +46,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [selectedTowerKey, setSelectedTowerKey] = useState("");
   const [selectedFloorId, setSelectedFloorId] = useState(null);
   const [selectedCounterId, setSelectedCounterId] = useState(null);
 
@@ -51,6 +56,10 @@ export default function Dashboard() {
         setError("");
         const data = await getSalesDashboardData(floorId, counterId);
         setDashboard(data);
+        const selectedLocation = data.user.assignedLocations.find(
+          (location) => location.floorId === data.user.floorId
+        );
+        setSelectedTowerKey(selectedLocation ? getTowerKey(selectedLocation) : "");
         setSelectedFloorId(data.user.floorId);
         setSelectedCounterId(data.user.counterId);
         return data;
@@ -99,6 +108,18 @@ export default function Dashboard() {
     await loadDashboard(floorId, counter.id);
   };
 
+  const handleTowerChange = async (towerKey) => {
+    const location = assignedLocations.find(
+      (item) =>
+        getTowerKey(item) === towerKey && item.counters?.length > 0
+    );
+
+    setSelectedTowerKey(towerKey);
+    if (location) {
+      await loadDashboard(location.floorId, location.counters[0].id);
+    }
+  };
+
   const handleCounterChange = async (counterId) => {
     await loadDashboard(selectedFloorId, counterId);
   };
@@ -140,6 +161,10 @@ export default function Dashboard() {
   const user = dashboard.user || {};
   const summary = dashboard.summary || {};
   const assignedLocations = user.assignedLocations || [];
+  const assignedTowers = getAssignedTowers(assignedLocations);
+  const availableFloors = assignedLocations.filter(
+    (location) => getTowerKey(location) === selectedTowerKey
+  );
   const selectedLocation = assignedLocations.find(
     (location) => location.floorId === selectedFloorId
   );
@@ -163,19 +188,48 @@ export default function Dashboard() {
         <View style={styles.intro}>
           <Text style={styles.title}>Your counter at a glance</Text>
           <Text style={styles.subtitle}>
-            {user.floorName || "Floor"} · {user.counterName || "Counter"}
+            {selectedLocation?.towerName || "Tower A"} · {user.floorName || "Floor"} ·{" "}
+            {user.counterName || "Counter"}
           </Text>
         </View>
 
         <View style={styles.locationCard}>
           <Text style={styles.sectionTitle}>Working location</Text>
+          <Text style={styles.selectorLabel}>Tower</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.selectorList}
+          >
+            {assignedTowers.map((tower) => (
+              <TouchableOpacity
+                key={tower.key}
+                accessibilityRole="button"
+                style={[
+                  styles.selector,
+                  selectedTowerKey === tower.key && styles.selectedSelector,
+                ]}
+                onPress={() => handleTowerChange(tower.key)}
+              >
+                <Text
+                  style={[
+                    styles.selectorText,
+                    selectedTowerKey === tower.key && styles.selectedText,
+                  ]}
+                >
+                  {tower.name}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
           <Text style={styles.selectorLabel}>Floor</Text>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.selectorList}
           >
-            {assignedLocations.map((location) => (
+            {availableFloors.map((location) => (
               <TouchableOpacity
                 key={location.floorId}
                 accessibilityRole="button"

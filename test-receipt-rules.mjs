@@ -43,9 +43,21 @@ try {
       uid,
       role: "user",
       isActive: true,
-      assignedCounterIds: [counterId],
-      assignedFloorIds: [floorId],
+      assignedCounterIds: [],
+      assignedFloorIds: [],
       assignedLocations: [],
+    });
+
+    await db.doc(`floors/${floorId}`).set({
+      floorName: "second floor",
+      towerName: "Tower A",
+      isActive: true,
+    });
+
+    await db.doc(`counters/${counterId}`).set({
+      counterName: "counter 1",
+      floorId,
+      isActive: true,
     });
 
     await db.doc(`counterSessions/${counterId}`).set({
@@ -192,6 +204,7 @@ try {
   console.error("RECEIPT RULE TEST FAILED");
   console.error("Error code:", error.code);
   console.error("Error message:", error.message);
+  process.exitCode = 1;
 } finally {
   await env.cleanup();
 }

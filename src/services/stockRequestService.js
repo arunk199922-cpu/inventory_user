@@ -11,6 +11,7 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../config/firebase";
+import { getAvailableLocations } from "./locationService";
 
 const productsCollection = collection(db, "products");
 const inventoryCollection = collection(db, "inventory");
@@ -19,48 +20,6 @@ const requestsCollection = collection(db, "orderRequests");
 // ==========================================
 // HELPERS
 // ==========================================
-
-const getAssignedLocations = (userData) => {
-  if (
-    Array.isArray(userData.assignedLocations) &&
-    userData.assignedLocations.length > 0
-  ) {
-    return userData.assignedLocations.map((location) => {
-      const counters =
-        Array.isArray(location.counters) && location.counters.length
-          ? location.counters
-          : (location.counterIds || []).map((id) => ({
-            id,
-            name: "Counter",
-          }));
-
-      return {
-        floorId: location.floorId,
-        floorName: location.floorName || "Floor",
-        counterIds: counters.map((counter) => counter.id),
-        counters,
-      };
-    });
-  }
-
-  if (userData.floorId && userData.counterId) {
-    return [
-      {
-        floorId: userData.floorId,
-        floorName: userData.floorName || "Floor",
-        counterIds: [userData.counterId],
-        counters: [
-          {
-            id: userData.counterId,
-            name: userData.counterName || "Counter",
-          },
-        ],
-      },
-    ];
-  }
-
-  return [];
-};
 
 const findAssignedLocation = (user, floorId, counterId) => {
   const assignment = user.assignedLocations.find(
@@ -107,7 +66,7 @@ export const getSalesUserProfile = async () => {
       throw new Error("Your account is inactive. Contact the admin.");
     }
 
-    const assignedLocations = getAssignedLocations(userData);
+    const assignedLocations = await getAvailableLocations();
 
     if (assignedLocations.length === 0) {
       throw new Error(
@@ -118,8 +77,7 @@ export const getSalesUserProfile = async () => {
     const validLocations = assignedLocations.filter(
       (location) =>
         location.floorId &&
-        Array.isArray(location.counterIds) &&
-        location.counterIds.length > 0
+        Array.isArray(location.counterIds)
     );
 
     if (validLocations.length === 0) {
@@ -168,7 +126,7 @@ export const getSalesProducts = async (floorId, counterId) => {
     const counterData = counterSnapshot.data();
 
     if (
-      counterData.isActive !== true ||
+      counterData.isActive === false ||
       counterData.floorId !== floorId
     ) {
       throw new Error("Selected counter is inactive or invalid.");
@@ -264,7 +222,7 @@ export const createStockRequest = async ({
     const counterData = counterSnapshot.data();
 
     if (
-      counterData.isActive !== true ||
+      counterData.isActive === false ||
       counterData.floorId !== floorId
     ) {
       throw new Error("Selected counter is inactive or invalid.");

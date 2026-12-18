@@ -11,52 +11,11 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../config/firebase";
+import { getAvailableLocations } from "./locationService";
 
 // ==========================================
 // 1. NORMALIZE ASSIGNED LOCATIONS
 // ==========================================
-
-const normalizeAssignedLocations = (userData = {}) => {
-  if (
-    Array.isArray(userData.assignedLocations) &&
-    userData.assignedLocations.length
-  ) {
-    return userData.assignedLocations.map((location) => {
-      const counters =
-        Array.isArray(location.counters) && location.counters.length
-          ? location.counters
-          : (location.counterIds || []).map((id) => ({
-              id,
-              name: id,
-            }));
-
-      return {
-        floorId: location.floorId || "",
-        floorName: location.floorName || "",
-        counters,
-        counterIds: counters.map((counter) => counter.id),
-      };
-    });
-  }
-
-  if (userData.floorId && userData.counterId) {
-    return [
-      {
-        floorId: userData.floorId,
-        floorName: userData.floorName || "",
-        counters: [
-          {
-            id: userData.counterId,
-            name: userData.counterName || userData.counterId,
-          },
-        ],
-        counterIds: [userData.counterId],
-      },
-    ];
-  }
-
-  return [];
-};
 
 // ==========================================
 // 2. GET SALES USER PROFILE
@@ -88,7 +47,7 @@ export const getSalesUserProfile = async () => {
     );
   }
 
-  const assignedLocations = normalizeAssignedLocations(userData);
+  const assignedLocations = await getAvailableLocations();
 
   if (!assignedLocations.length) {
     throw new Error(

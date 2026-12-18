@@ -24,10 +24,15 @@ import {
 import { getCounterSessionStatus } from "../services/counterSessionService";
 
 import Header from "../header/header";
+import {
+  getAssignedTowers,
+  getTowerKey,
+} from "../services/locationService";
 
 export default function ReceiveStock() {
   const router = useRouter();
   const [assignedLocations, setAssignedLocations] = useState([]);
+  const [selectedTowerKey, setSelectedTowerKey] = useState("");
   const [selectedFloorId, setSelectedFloorId] = useState("");
   const [selectedCounterId, setSelectedCounterId] = useState("");
   const [requests, setRequests] = useState([]);
@@ -45,6 +50,10 @@ export default function ReceiveStock() {
   );
 
   const availableCounters = selectedLocation?.counters || [];
+  const assignedTowers = getAssignedTowers(assignedLocations);
+  const availableFloors = assignedLocations.filter(
+    (location) => getTowerKey(location) === selectedTowerKey
+  );
   const filteredRequests = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return requests;
@@ -116,6 +125,7 @@ export default function ReceiveStock() {
 
       if (!locations.length) {
         setRequests([]);
+        setSelectedTowerKey("");
         setSelectedFloorId("");
         setSelectedCounterId("");
         return;
@@ -136,6 +146,7 @@ export default function ReceiveStock() {
         ) || firstLocation.counters?.[0];
 
       setSelectedFloorId(firstLocation.floorId || "");
+      setSelectedTowerKey(getTowerKey(firstLocation));
       setSelectedCounterId(firstCounter?.id || "");
 
       if (firstLocation.floorId && firstCounter?.id) {
@@ -166,6 +177,7 @@ export default function ReceiveStock() {
   const handleFloorChange = async (floorId) => {
     const location = assignedLocations.find((item) => item.floorId === floorId);
     const firstCounterId = location?.counters?.[0]?.id || "";
+    if (location) setSelectedTowerKey(getTowerKey(location));
     setSelectedFloorId(floorId);
     setSelectedCounterId(firstCounterId);
     setRequests([]);
@@ -174,6 +186,23 @@ export default function ReceiveStock() {
     if (floorId && firstCounterId) {
       await loadRequests(floorId, firstCounterId);
     }
+  };
+
+  const handleTowerChange = async (towerKey) => {
+    const location = assignedLocations.find(
+      (item) =>
+        getTowerKey(item) === towerKey && item.counters?.length > 0
+    );
+    const floorId = location?.floorId || "";
+    const counterId = location?.counters?.[0]?.id || "";
+
+    setSelectedTowerKey(towerKey);
+    setSelectedFloorId(floorId);
+    setSelectedCounterId(counterId);
+    setRequests([]);
+    setQuantities({});
+    setSearchQuery("");
+    if (floorId && counterId) await loadRequests(floorId, counterId);
   };
 
   const handleCounterChange = async (counterId) => {
@@ -369,6 +398,23 @@ export default function ReceiveStock() {
               </View>
             </View>
 
+            <View style={[styles.dropdownColumn, styles.towerDropdownColumn]}>
+              <Text style={styles.selectorLabel}>Tower</Text>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={styles.dropdownButton}
+                disabled={!assignedTowers.length}
+                onPress={() => setDropdownType("tower")}
+              >
+                <Text numberOfLines={1} style={styles.dropdownValue}>
+                  {assignedTowers.find(
+                    (tower) => tower.key === selectedTowerKey
+                  )?.name || "Select tower"}
+                </Text>
+                <Text style={styles.dropdownArrow}>⌄</Text>
+              </TouchableOpacity>
+            </View>
+
             <View style={styles.dropdownRow}>
               {/* Floor dropdown */}
               <View style={styles.dropdownColumn}>
@@ -377,6 +423,7 @@ export default function ReceiveStock() {
                 <TouchableOpacity
                   activeOpacity={0.8}
                   style={styles.dropdownButton}
+                  disabled={!availableFloors.length}
                   onPress={() => setDropdownType("floor")}
                 >
                   <Text
@@ -659,9 +706,11 @@ export default function ReceiveStock() {
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>
-                  {dropdownType === "floor"
-                    ? "Select Floor"
-                    : "Select Counter"}
+                  {dropdownType === "tower"
+                    ? "Select Tower"
+                    : dropdownType === "floor"
+                      ? "Select Floor"
+                      : "Select Counter"}
                 </Text>
                 <Text style={styles.modalSubtitle}>
                   Choose your assigned location
@@ -680,20 +729,23 @@ export default function ReceiveStock() {
               style={styles.dropdownOptions}
               keyboardShouldPersistTaps="handled"
             >
-              {(dropdownType === "floor"
-                ? assignedLocations
-                : availableCounters
+              {(dropdownType === "tower"
+                ? assignedTowers
+                : dropdownType === "floor"
+                  ? availableFloors
+                  : availableCounters
               ).map((item) => {
-                const itemId =
-                  dropdownType === "floor" ? item.floorId : item.id;
+                const itemId = dropdownType === "tower"
+                  ? item.key
+                  : dropdownType === "floor" ? item.floorId : item.id;
 
-                const itemName =
-                  dropdownType === "floor"
-                    ? item.floorName
-                    : item.name;
+                const itemName = dropdownType === "tower"
+                  ? item.name
+                  : dropdownType === "floor" ? item.floorName : item.name;
 
-                const isSelected =
-                  dropdownType === "floor"
+                const isSelected = dropdownType === "tower"
+                  ? selectedTowerKey === itemId
+                  : dropdownType === "floor"
                     ? selectedFloorId === itemId
                     : selectedCounterId === itemId;
 
@@ -708,7 +760,9 @@ export default function ReceiveStock() {
                     onPress={() => {
                       setDropdownType(null);
 
-                      if (dropdownType === "floor") {
+                      if (dropdownType === "tower") {
+                        handleTowerChange(itemId);
+                      } else if (dropdownType === "floor") {
                         handleFloorChange(itemId);
                       } else {
                         handleCounterChange(itemId);
@@ -1053,6 +1107,9 @@ const styles = StyleSheet.create({
 
   dropdownColumn: {
     flex: 1,
+  },
+  towerDropdownColumn: {
+    width: "100%",
     minWidth: 0,
   },
 

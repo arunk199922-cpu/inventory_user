@@ -12,46 +12,7 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../config/firebase";
-
-// ==========================================
-// GET ASSIGNED LOCATIONS
-// ==========================================
-
-const getAssignedLocations = (user) => {
-  if (
-    Array.isArray(user.assignedLocations) &&
-    user.assignedLocations.length > 0
-  ) {
-    return user.assignedLocations.map((location) => ({
-      floorId: location.floorId,
-      floorName: location.floorName || "Floor",
-      counters: Array.isArray(location.counters)
-        ? location.counters
-        : (location.counterIds || []).map((counterId) => ({
-            id: counterId,
-            name: "Counter",
-          })),
-    }));
-  }
-
-  // Backward compatibility
-  if (user.floorId && user.counterId) {
-    return [
-      {
-        floorId: user.floorId,
-        floorName: user.floorName || "Floor",
-        counters: [
-          {
-            id: user.counterId,
-            name: user.counterName || "Counter",
-          },
-        ],
-      },
-    ];
-  }
-
-  return [];
-};
+import { getAvailableLocations } from "./locationService";
 
 // ==========================================
 // GET SALES USER PROFILE
@@ -77,8 +38,8 @@ export const getSalesUserProfile = async () => {
     throw new Error("You do not have access to counter stock.");
   }
 
-  const assignedLocations = getAssignedLocations(user);
-  console.log("Assigned Locations:", assignedLocations);
+  const assignedLocations = await getAvailableLocations();
+  console.log("Available Locations:", assignedLocations);
 
   return {
     uid: currentUser.uid,

@@ -1,6 +1,7 @@
 import {
     collection,
     doc,
+    documentId,
     getDoc,
     getDocs,
     query,
@@ -10,6 +11,7 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../config/firebase";
+import { getAvailableLocations } from "./locationService";
 
 // ------------------------------------------
 // Profile and assigned-location helpers
@@ -41,29 +43,7 @@ const getProfile = async () => {
         throw new Error("You do not have access to counter sessions.");
     }
 
-    let assignedLocations = [];
-
-    if (Array.isArray(user.assignedLocations) && user.assignedLocations.length) {
-        assignedLocations = user.assignedLocations.map((location) => ({
-            floorId: location.floorId,
-            floorName: location.floorName || "Floor",
-            counters: Array.isArray(location.counters)
-                ? location.counters
-                : (location.counterIds || []).map((id) => ({
-                    id,
-                    name: "Counter",
-                })),
-        }));
-    } else if (user.floorId && user.counterId) {
-        assignedLocations = [{
-            floorId: user.floorId,
-            floorName: user.floorName || "Floor",
-            counters: [{
-                id: user.counterId,
-                name: user.counterName || "Counter",
-            }],
-        }];
-    }
+    const assignedLocations = await getAvailableLocations();
 
     if (!assignedLocations.length) {
         throw new Error("No counter has been assigned to you.");
@@ -100,10 +80,40 @@ const getCounterInventory = async (counterId) => {
     );
 
     const snapshot = await getDocs(q);
-
-    return snapshot.docs.map((item) => ({
+    const inventory = snapshot.docs.map((item) => ({
         id: item.id,
         ...item.data(),
+    }));
+    const productIds = [...new Set(
+        inventory.map((item) => item.productId).filter(Boolean)
+    )];
+    const productSnapshots = [];
+
+    for (let index = 0; index < productIds.length; index += 30) {
+        const productIdBatch = productIds.slice(index, index + 30);
+        productSnapshots.push(
+            getDocs(
+                query(
+                    collection(db, "products"),
+                    where(documentId(), "in", productIdBatch)
+                )
+            )
+        );
+    }
+
+    const productsById = new Map();
+    (await Promise.all(productSnapshots)).forEach((products) => {
+        products.docs.forEach((product) => {
+            productsById.set(product.id, product.data());
+        });
+    });
+
+    return inventory.map((item) => ({
+        ...item,
+        price:
+            productsById.get(item.productId)?.price ??
+            item.price ??
+            null,
     }));
 };
 
@@ -293,6 +303,7 @@ export const startCounterSession = async (floorId, counterId) => {
                 productId: data.productId || "",
                 productName: data.productName || "",
                 csnNumber: data.csnNumber || "",
+                price: inventory[index]?.price ?? null,
                 unit: data.unit || "Piece",
                 quantity: Number(data.availableQuantity || 0),
             });
@@ -522,6 +533,7 @@ export const closeCounterSession = async (
                     productId: item.productId || "",
                     productName: item.productName || "",
                     csnNumber: item.csnNumber || "",
+                    price: inventory[index]?.price ?? null,
                     unit: item.unit || "Piece",
                     systemQuantity,
                     physicalQuantity,

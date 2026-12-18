@@ -100,7 +100,7 @@ const Signup = () => {
         displayName: name.trim(),
       });
 
-      // 3. Assign every existing floor and counter to the new user.
+      // 3. Assign every existing floor, tower, and counter to the new user.
       const [floorsSnapshot, countersSnapshot] = await Promise.all([
         getDocs(collection(db, 'floors')),
         getDocs(collection(db, 'counters')),
@@ -117,6 +117,7 @@ const Signup = () => {
       const assignedLocations = floors.map((floor) => ({
         floorId: floor.id,
         floorName: floor.floorName || floor.name || 'Floor',
+        towerName: floor.towerName || 'Tower A',
         counters: counters
           .filter((counter) => counter.floorId === floor.id)
           .map((counter) => ({

@@ -9,6 +9,7 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../config/firebase";
+import { getAvailableLocations } from "./locationService";
 
 // ==========================================
 // GET MY COUNTER STOCK MOVEMENTS
@@ -35,14 +36,10 @@ export const getMyStockMovements = async () => {
     throw new Error("You do not have access to stock movements.");
   }
 
-  const assignedCounterIds = Array.isArray(user.assignedCounterIds)
-    ? [...new Set(
-        user.assignedCounterIds.filter(
-          (counterId) =>
-            typeof counterId === "string" && counterId.trim()
-        )
-      )]
-    : [];
+  const locations = await getAvailableLocations();
+  const assignedCounterIds = [
+    ...new Set(locations.flatMap((location) => location.counterIds)),
+  ];
 
   if (!assignedCounterIds.length) {
     throw new Error("No counters have been assigned to your account.");

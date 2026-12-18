@@ -34,36 +34,23 @@ service cloud.firestore {
 
     function isSalesUser() {
       let profile = userProfile();
-      let counters = profile.get('assignedCounterIds', []);
       return userExists()
         && profile.role == 'user'
-        && profile.isActive != false
-        && counters is list
-        && counters.size() > 0;
+        && profile.isActive != false;
     }
 
     function isAssignedCounter(counterId) {
-      let profile = userProfile();
-      let counters = profile.get('assignedCounterIds', []);
-      return userExists()
-        && profile.role == 'user'
-        && profile.isActive != false
-        && counters is list
-        && counters.size() > 0
-        && counters.hasAny([counterId]);
+      let counterPath = /databases/$(database)/documents/counters/$(counterId);
+      return isSalesUser()
+        && exists(counterPath)
+        && get(counterPath).data.get('isActive', true) == true;
     }
 
     function isAssignedFloor(floorId) {
-      let profile = userProfile();
-      let counters = profile.get('assignedCounterIds', []);
-      let floors = profile.get('assignedFloorIds', []);
-      return userExists()
-        && profile.role == 'user'
-        && profile.isActive != false
-        && counters is list
-        && counters.size() > 0
-        && floors is list
-        && floors.hasAny([floorId]);
+      let floorPath = /databases/$(database)/documents/floors/$(floorId);
+      return isSalesUser()
+        && exists(floorPath)
+        && get(floorPath).data.get('isActive', true) == true;
     }
 
     function counterSessionPath(counterId) {

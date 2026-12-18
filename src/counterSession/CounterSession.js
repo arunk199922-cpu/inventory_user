@@ -21,6 +21,10 @@ import {
     startCounterSession,
     closeCounterSession,
 } from "../services/counterSessionService";
+import {
+    getAssignedTowers,
+    getTowerKey,
+} from "../services/locationService";
 
 import Header from "../header/header";
 
@@ -118,8 +122,18 @@ function CustomDropdown({
     );
 }
 
+const formatPrice = (value) => {
+    if (value === null || value === undefined || value === "") {
+        return "Not available";
+    }
+
+    const price = Number(value);
+    return Number.isFinite(price) ? `₹${price.toFixed(2)}` : "Not available";
+};
+
 export default function CounterSession() {
     const [profile, setProfile] = useState(null);
+    const [selectedTowerKey, setSelectedTowerKey] = useState("");
     const [selectedFloorId, setSelectedFloorId] = useState("");
     const [selectedCounterId, setSelectedCounterId] = useState("");
 
@@ -128,6 +142,7 @@ export default function CounterSession() {
     const [closingQuantities, setClosingQuantities] = useState({});
     const [remarks, setRemarks] = useState("");
     const [stockSearch, setStockSearch] = useState("");
+    const [showOpeningStock, setShowOpeningStock] = useState(false);
 
     const [loading, setLoading] = useState(true);
     const [processing, setProcessing] = useState(false);
@@ -141,6 +156,11 @@ export default function CounterSession() {
     );
 
     const counters = selectedLocation?.counters || [];
+    const assignedLocations = profile?.assignedLocations || [];
+    const assignedTowers = getAssignedTowers(assignedLocations);
+    const availableFloors = assignedLocations.filter(
+        (location) => getTowerKey(location) === selectedTowerKey
+    );
     const filteredInventory = useMemo(() => {
         const query = stockSearch.trim().toLowerCase();
         if (!query) return inventory;
@@ -209,6 +229,7 @@ export default function CounterSession() {
                 }
 
                 setSelectedFloorId(firstLocation.floorId);
+                setSelectedTowerKey(getTowerKey(firstLocation));
                 setSelectedCounterId(firstCounter.id);
 
                 // Load inventory and session for the first assigned counter.
@@ -239,6 +260,7 @@ export default function CounterSession() {
 
         const firstCounter = location?.counters?.[0];
 
+        if (location) setSelectedTowerKey(getTowerKey(location));
         setSelectedFloorId(floorId);
         setSelectedCounterId(firstCounter?.id || "");
         setSession(null);
@@ -248,6 +270,16 @@ export default function CounterSession() {
         if (firstCounter) {
             await loadData(floorId, firstCounter.id);
         }
+    };
+
+    const handleTowerChange = async (towerKey) => {
+        const location = assignedLocations.find(
+            (item) =>
+                getTowerKey(item) === towerKey && item.counters?.length > 0
+        );
+
+        setSelectedTowerKey(towerKey);
+        if (location) await handleFloorChange(location.floorId);
     };
 
     const handleCounterChange = async (counterId) => {
@@ -365,10 +397,23 @@ export default function CounterSession() {
                 keyboardShouldPersistTaps="handled"
             >
                 <Text style={styles.subtitle}>
-                    Select a floor and counter to review stock and manage your shift.
+                    Select a tower, floor, and counter to review stock and manage your shift.
                 </Text>
 
-                {/* Floor and Counter Dropdowns - Same Line */}
+                <View style={styles.towerDropdown}>
+                    <CustomDropdown
+                        label="Select Tower"
+                        value={selectedTowerKey}
+                        placeholder="Choose Tower"
+                        disabled={processing || !assignedTowers.length}
+                        options={assignedTowers.map((tower) => ({
+                            label: tower.name,
+                            value: tower.key,
+                        }))}
+                        onSelect={handleTowerChange}
+                    />
+                </View>
+
                 <View style={styles.selectionActionRow}>
 
                     <View style={styles.selectionDropdown}>
@@ -378,7 +423,7 @@ export default function CounterSession() {
                             placeholder="Choose Floor"
                             disabled={processing}
                             options={
-                                profile?.assignedLocations?.map((location) => ({
+                                availableFloors.map((location) => ({
                                     label: location.floorName,
                                     value: location.floorId,
                                 })) || []
@@ -489,20 +534,66 @@ export default function CounterSession() {
                                     />
                                 )}
 
-                                <Text style={styles.sectionTitle}>Opening Stock</Text>
+                                <TouchableOpacity
+                                    accessibilityRole="button"
+                                    accessibilityState={{ expanded: showOpeningStock }}
+                                    style={styles.openingStockToggle}
+                                    onPress={() =>
+                                        setShowOpeningStock((visible) => !visible)
+                                    }
+                                >
+                                    <Text
+                                        style={[
+                                            styles.sectionTitle,
+                                            styles.openingStockToggleTitle,
+                                        ]}
+                                    >
+                                        Opening Stock
+                                    </Text>
+                                    <Text style={styles.openingStockToggleAction}>
+                                        {showOpeningStock ? "Hide details" : "View details"}{" "}
+                                        {showOpeningStock ? "▲" : "▼"}
+                                    </Text>
+                                </TouchableOpacity>
 
-                                {filteredOpeningStock.map((item) => (
-                                    <View key={item.inventoryId} style={styles.stockCard}>
-                                        <Text style={styles.productName}>
-                                            {item.productName}
-                                        </Text>
-                                        <Text style={styles.stockValue}>
-                                            Opening: {item.quantity} {item.unit}
-                                        </Text>
-                                    </View>
-                                ))}
-                                {session.openingStock?.length > 0 && filteredOpeningStock.length === 0 && (
-                                    <Text style={styles.helper}>No opening stock matches your search.</Text>
+                                {showOpeningStock && (
+                                    <>
+                                        {filteredOpeningStock.map((item) => {
+                                            const price =
+                                                item.price ??
+                                                inventory.find(
+                                                    (product) =>
+                                                        product.productId === item.productId
+                                                )?.price;
+
+                                            return (
+                                                <View
+                                                    key={item.inventoryId}
+                                                    style={styles.stockCard}
+                                                >
+                                                    <Text style={styles.productName}>
+                                                        {item.productName}
+                                                    </Text>
+                                                    <Text style={styles.muted}>
+                                                        CSN: {item.csnNumber || "N/A"}
+                                                    </Text>
+                                                    <Text style={styles.muted}>
+                                                        Price: {formatPrice(price)}
+                                                    </Text>
+                                                    <Text style={styles.stockValue}>
+                                                        Opening: {item.quantity} {item.unit}
+                                                    </Text>
+                                                </View>
+                                            );
+                                        })}
+                                        {filteredOpeningStock.length === 0 && (
+                                            <Text style={styles.helper}>
+                                                {session.openingStock?.length
+                                                    ? "No opening stock matches your search."
+                                                    : "No opening stock was recorded for this session."}
+                                            </Text>
+                                        )}
+                                    </>
                                 )}
 
                                 <Text style={styles.sectionTitle}>Physical Closing Stock</Text>
@@ -518,7 +609,7 @@ export default function CounterSession() {
                                                     {item.productName || "Unnamed Product"}
                                                 </Text>
                                                 <Text style={styles.muted}>
-                                                    CSN: {item.csnNumber || "N/A"}
+                                                    Price: {formatPrice(item.price)}
                                                 </Text>
                                                 <Text style={styles.muted}>
                                                     System quantity: {Number(item.availableQuantity || 0)}
@@ -601,6 +692,9 @@ export default function CounterSession() {
                                         <Text style={styles.stockValue}>
                                             Available: {Number(item.availableQuantity || 0)}{" "}
                                             {item.unit || "Piece"}
+                                        </Text>
+                                        <Text style={styles.priceText}>
+                                            Price: ₹{Number(item.price || 0).toFixed(2)}
                                         </Text>
                                     </View>
                                 ))}
@@ -729,6 +823,27 @@ const styles = StyleSheet.create({
         color: "#172033",
         marginTop: 22,
         marginBottom: 10,
+    },
+    openingStockToggle: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        marginTop: 22,
+        marginBottom: 10,
+        padding: 12,
+        backgroundColor: "#FFFFFF",
+        borderWidth: 1,
+        borderColor: "#E2E8F0",
+        borderRadius: 10,
+    },
+    openingStockToggleTitle: {
+        marginTop: 0,
+        marginBottom: 0,
+    },
+    openingStockToggleAction: {
+        color: "#3157D5",
+        fontWeight: "700",
+        fontSize: 13,
     },
     stockSearch: {
         marginTop: 16,
@@ -987,6 +1102,10 @@ const styles = StyleSheet.create({
         minWidth: 0,
     },
 
+    towerDropdown: {
+        width: "100%",
+    },
+
     selectionActionRow: {
         flexDirection: "row",
         alignItems: "flex-end",
@@ -1017,6 +1136,11 @@ const styles = StyleSheet.create({
         paddingVertical: 13,
         paddingHorizontal: 10,
         width: "100%",
+    },
+
+    priceText: {
+        color: "#475569",
+        marginTop: 6,
     },
 
 

@@ -9,45 +9,7 @@ import {
 } from "firebase/firestore";
 
 import { db, auth } from "../../config/firebase";
-
-// ==========================================
-// NORMALIZE ASSIGNED LOCATIONS
-// Supports both new multi-location assignments
-// and old single floor/counter assignments.
-// ==========================================
-
-const getAssignedLocations = (user) => {
-  if (Array.isArray(user.assignedLocations) && user.assignedLocations.length) {
-    return user.assignedLocations.map((location) => ({
-      floorId: location.floorId,
-      floorName: location.floorName || "Floor",
-      counters: Array.isArray(location.counters)
-        ? location.counters
-        : (location.counterIds || []).map((counterId) => ({
-          id: counterId,
-          name: "Counter",
-        })),
-    }));
-  }
-
-  // Backward compatibility for existing user documents
-  if (user.floorId && user.counterId) {
-    return [
-      {
-        floorId: user.floorId,
-        floorName: user.floorName || "Floor",
-        counters: [
-          {
-            id: user.counterId,
-            name: user.counterName || "Counter",
-          },
-        ],
-      },
-    ];
-  }
-
-  return [];
-};
+import { getAvailableLocations } from "./locationService";
 
 // ==========================================
 // GET SALES DASHBOARD DATA
@@ -78,7 +40,7 @@ export const getSalesDashboardData = async (
   }
 
   // 2. Get assigned locations
-  const assignedLocations = getAssignedLocations(user);
+  const assignedLocations = await getAvailableLocations();
 
   if (!assignedLocations.length) {
     throw new Error("No floor or counter has been assigned to you.");
